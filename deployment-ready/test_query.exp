@@ -1,0 +1,11 @@
+#!/usr/bin/expect -f
+set timeout -1
+
+spawn ssh -o StrictHostKeyChecking=no myadmin@45.148.29.150 "cd ~/backend && node -e \"const { PrismaClient } = require('@prisma/client'); const prisma = new PrismaClient(); async function main() { const agents = await prisma.user.findMany({ where: { OR: [ { role: { contains: 'Call Center' } }, { role: { contains: 'CallCenter' } } ], isActive: true }, select: { fullName: true, username: true, role: true } }); console.log('Found agents:', agents); } main().catch(console.error).finally(() => prisma.\\\$disconnect());\""
+expect {
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    eof
+}

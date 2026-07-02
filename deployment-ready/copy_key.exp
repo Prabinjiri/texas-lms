@@ -1,0 +1,13 @@
+#!/usr/bin/expect -f
+set timeout 10
+spawn ssh-copy-id myadmin@45.148.29.150
+expect {
+    "Are you sure you want to continue connecting" {
+        send "yes\r"
+        exp_continue
+    }
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+    }
+}
+expect eof

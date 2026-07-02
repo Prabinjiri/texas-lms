@@ -1,0 +1,20 @@
+#!/usr/bin/expect -f
+set timeout -1
+
+spawn scp -o StrictHostKeyChecking=no check_sip.js myadmin@45.148.29.150:~/backend/check_sip.js
+expect {
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    eof
+}
+
+spawn ssh -o StrictHostKeyChecking=no myadmin@45.148.29.150 "cd ~/backend && node check_sip.js && rm check_sip.js"
+expect {
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    eof
+}

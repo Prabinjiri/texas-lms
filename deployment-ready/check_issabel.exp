@@ -1,0 +1,62 @@
+#!/usr/bin/expect -f
+set timeout 15
+
+spawn ssh -o StrictHostKeyChecking=no myadmin@45.148.29.150 {cd ~/backend && node -e "
+const { PrismaClient } = require('@prisma/client');
+const prisma = new PrismaClient();
+const AsteriskManager = require('asterisk-manager');
+
+async function main() {
+  const keys = ['issabel_host', 'issabel_port', 'issabel_user', 'issabel_secret'];
+  const rows = await prisma.systemSetting.findMany({ where: { key: { in: keys } } });
+  const db = {};
+  rows.forEach(r => { db[r.key] = r.value; });
+
+  const host = db.issabel_host || process.env.ISSABEL_HOST || '127.0.0.1';
+  const port = parseInt(db.issabel_port || process.env.ISSABEL_PORT || '5038');
+  const user = db.issabel_user || process.env.ISSABEL_USER || 'lmsuser';
+  const secret = db.issabel_secret || process.env.ISSABEL_SECRET || '';
+
+  console.log('Testing connection to Issabel AMI...');
+  console.log('Host: ' + host);
+  console.log('Port: ' + port);
+  console.log('User: ' + user);
+  
+  const ami = new AsteriskManager(port, host, user, secret, true);
+  
+  const timeout = setTimeout(() => {
+    try { ami.disconnect(); } catch (e) {}
+    console.log('❌ Connection timed out after 5s.');
+    process.exit(1);
+  }, 5000);
+
+  ami.on('error', (err) => {
+    clearTimeout(timeout);
+    try { ami.disconnect(); } catch (e) {}
+    console.log('❌ AMI Connection Error: ' + err.message);
+    process.exit(1);
+  });
+
+  ami.on('connect', () => {
+    clearTimeout(timeout);
+    try { ami.disconnect(); } catch (e) {}
+    console.log('✅ Successfully connected to Issabel AMI!');
+    process.exit(0);
+  });
+
+  ami.keepConnected();
+}
+
+main().catch((err) => {
+  console.log('❌ Error: ' + err.message);
+  process.exit(1);
+});
+"}
+
+expect {
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    eof
+}

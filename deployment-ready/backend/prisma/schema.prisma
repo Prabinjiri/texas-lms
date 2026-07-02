@@ -1,0 +1,210 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "windows"]
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               Int            @id @default(autoincrement())
+  username         String         @unique
+  email            String         @unique
+  password         String
+  fullName         String
+  role             String
+  roleId           Int?
+  isActive         Boolean        @default(true)
+  extension        String?
+  sipPassword      String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  phoneNumber      String?
+  contactPerson    String?
+  lastLoginAt      DateTime?
+  lastActiveAt     DateTime?
+  isOnline         Boolean        @default(false)
+  totalIdleMs      Int            @default(0)
+  roleRef          Role?          @relation(fields: [roleId], references: [id])
+  targets          UserTarget[]
+  assignedPrograms StudyProgram[] @relation("UserPrograms")
+}
+
+model UserTarget {
+  id             Int           @id @default(autoincrement())
+  userId         Int
+  targetCount    Int
+  type           String
+  year           Int
+  periodValue    Int
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  studyProgramId Int?
+  studyProgram   StudyProgram? @relation(fields: [studyProgramId], references: [id])
+  user           User          @relation(fields: [userId], references: [id])
+
+  @@unique([userId, studyProgramId, type, year, periodValue])
+}
+
+model Role {
+  id          Int     @id @default(autoincrement())
+  name        String  @unique
+  description String?
+  permissions String  @db.Text
+  users       User[]
+}
+
+model Level {
+  id       Int            @id @default(autoincrement())
+  name     String         @unique
+  programs StudyProgram[]
+}
+
+model StudyProgram {
+  id            Int             @id @default(autoincrement())
+  name          String
+  brochureUrl   String?
+  durationYears Int?            @default(4)
+  totalFee      Float?
+  totalCredits  Int?
+  levelId       Int?
+  targets       ProgramTarget[]
+  students      Student[]
+  level         Level?          @relation(fields: [levelId], references: [id])
+  userTargets   UserTarget[]
+  heads         User[]          @relation("UserPrograms")
+}
+
+model ProgramTarget {
+  id             Int          @id @default(autoincrement())
+  studyProgramId Int
+  targetCount    Int
+  year           Int
+  weekNumber     Int
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  studyProgram   StudyProgram @relation(fields: [studyProgramId], references: [id])
+
+  @@unique([studyProgramId, year, weekNumber])
+}
+
+model Zone {
+  id       Int       @id @default(autoincrement())
+  name     String
+  students Student[]
+}
+
+model Intake {
+  id        Int       @id @default(autoincrement())
+  name      String
+  startDate DateTime
+  endDate   DateTime
+  students  Student[]
+}
+
+model Student {
+  studentNumber         Int              @id @default(autoincrement())
+  fullName              String
+  email                 String           @unique
+  phoneNumber           String           @unique
+  entryDate             DateTime         @default(now())
+  councelorName         String?
+  feeDealt              Float?
+  remarks               String?          @db.Text
+  source                String?
+  agentSourceDetails    String?
+  assignedCallCenter    String?
+  parentsName           String?
+  parentsNumber         String?
+  address               String?
+  previousSchool        String?
+  location              String?
+  callCenterCallDetails String?          @db.Text
+  isAdmitted            Boolean          @default(false)
+  numberOfCollegeVisits Int              @default(0)
+  plannedVisitDate      DateTime?
+  nextFollowUpDate      DateTime?
+  studyProgramId        Int
+  zoneId                Int
+  intakeId              Int
+  leadScore             Int?             @default(50)
+  leadTier              String?          @default("Warm")
+  pipelineStage         String?          @default("New")
+  handoffNote           String?          @db.Text
+  assignedAt            DateTime?
+  conversionDate        DateTime?
+  createdAt             DateTime         @default(now())
+  isDeleted             Boolean          @default(false)
+  updatedAt             DateTime?        @updatedAt
+  admissionDate         DateTime?
+  calls                 CallCenterCall[]
+  intake                Intake           @relation(fields: [intakeId], references: [id])
+  studyProgram          StudyProgram     @relation(fields: [studyProgramId], references: [id])
+  zone                  Zone             @relation(fields: [zoneId], references: [id])
+  visits                StudentVisit[]
+
+  @@index([isDeleted])
+  @@index([councelorName])
+  @@index([agentSourceDetails])
+  @@index([assignedCallCenter])
+  @@index([entryDate])
+  @@index([nextFollowUpDate])
+  @@index([plannedVisitDate])
+  @@index([isAdmitted])
+  @@index([source])
+}
+
+model StudentVisit {
+  id            Int      @id @default(autoincrement())
+  studentNumber Int
+  visitDate     DateTime @default(now())
+  visitedWith   String?
+  visitLocation String?
+  visitRemarks  String?  @db.Text
+  visitStatus   String?  @default("Scheduled")
+  contactMethod String?
+  addedBy       String?
+  feeDealt      Float?
+  student       Student  @relation(fields: [studentNumber], references: [studentNumber])
+
+  @@index([studentNumber])
+  @@index([visitDate])
+}
+
+model CallCenterCall {
+  id             Int      @id @default(autoincrement())
+  studentNumber  Int
+  callCenterName String?
+  agentName      String?
+  callDate       DateTime @default(now())
+  callStatus     String?
+  callRemarks    String?  @db.Text
+  callTranscript String?  @db.Text
+  sentimentLabel String?
+  sentimentScore Int?
+  student        Student  @relation(fields: [studentNumber], references: [studentNumber])
+
+  @@index([studentNumber])
+  @@index([callDate])
+}
+
+model SystemSetting {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model ActivityLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  userName  String
+  action    String
+  entity    String
+  entityId  String?
+  details   String?  @db.Text
+  ipAddress String?
+  createdAt DateTime @default(now())
+}

@@ -1,0 +1,15 @@
+#!/usr/bin/expect -f
+set timeout -1
+
+spawn ssh -o StrictHostKeyChecking=no myadmin@45.148.29.150 "pm2 logs leads-api --lines 30 --nostream; sudo cat /var/log/nginx/error.log | tail -n 20"
+expect {
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    "password for myadmin:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    eof
+}

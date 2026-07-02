@@ -1,0 +1,20 @@
+#!/usr/bin/expect -f
+set timeout -1
+
+spawn scp -o StrictHostKeyChecking=no frontend.tar.gz myadmin@45.148.29.150:~/frontend.tar.gz
+expect {
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    eof
+}
+
+spawn ssh -o StrictHostKeyChecking=no myadmin@45.148.29.150 "echo ind_iaec_ho1_161 | sudo -S rm -rf /var/www/html/* && echo ind_iaec_ho1_161 | sudo -S tar -xzf ~/frontend.tar.gz -C /var/www/html/ && echo ind_iaec_ho1_161 | sudo -S bash -c 'mv /var/www/html/dist/* /var/www/html/ || true' && echo ind_iaec_ho1_161 | sudo -S rm -rf /var/www/html/dist || true && echo ind_iaec_ho1_161 | sudo -S systemctl restart nginx"
+expect {
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    eof
+}

@@ -1,0 +1,15 @@
+#!/usr/bin/expect -f
+set timeout -1
+
+spawn ssh -o StrictHostKeyChecking=no myadmin@45.148.29.150 "cd ~/backend && rm -rf node_modules && npm install && npx prisma generate && pm2 restart leads-api && sudo sed -i 's/server_name _;/server_name _ tenleads.com www.tenleads.com;/' /etc/nginx/sites-available/default && sudo systemctl restart nginx"
+expect {
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    "password for myadmin:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    eof
+}

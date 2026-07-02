@@ -1,0 +1,20 @@
+#!/usr/bin/expect -f
+set timeout -1
+
+spawn scp -o StrictHostKeyChecking=no frontend.tar.gz backend.tar.gz deploy_script.sh myadmin@45.148.29.150:~
+expect {
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    eof
+}
+
+spawn ssh -o StrictHostKeyChecking=no myadmin@45.148.29.150 "bash ~/deploy_script.sh"
+expect {
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    eof
+}

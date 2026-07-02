@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/app_logo.png" />
+    <link rel="apple-touch-icon" href="/app_logo.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Texas LMS" />
+    <link rel="apple-touch-icon" href="/logotexas.png" />
+    <link id="pwa-manifest" rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#4f46e5" />
+    <title>Texas LMS Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      // Dynamically set manifest based on URL
+      const path = window.location.pathname.toLowerCase();
+      const manifestLink = document.getElementById('pwa-manifest');
+      if (path.includes('/visit/tcmit')) manifestLink.href = '/manifest-tcmit.json';
+      else if (path.includes('/visit/tic')) manifestLink.href = '/manifest-tic.json';
+      else if (path.includes('/visit/sobm')) manifestLink.href = '/manifest-sobm.json';
+      
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/service-worker.js')
+            .then(reg => console.log('Service Worker registered', reg))
+            .catch(err => console.error('Service Worker registration failed', err));
+        });
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

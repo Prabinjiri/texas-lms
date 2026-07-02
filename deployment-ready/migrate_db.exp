@@ -1,0 +1,24 @@
+#!/usr/bin/expect -f
+set timeout -1
+
+spawn scp -o StrictHostKeyChecking=no latest_lms_dump.sql myadmin@45.148.29.150:~
+expect {
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    eof
+}
+
+spawn ssh -o StrictHostKeyChecking=no myadmin@45.148.29.150 "sudo mysql -e 'DROP DATABASE IF EXISTS lms; CREATE DATABASE lms; USE lms; SOURCE /home/myadmin/latest_lms_dump.sql;' && pm2 restart leads-api"
+expect {
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    "password for myadmin:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    eof
+}
