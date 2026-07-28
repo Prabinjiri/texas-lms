@@ -109,8 +109,8 @@ const ProgramSummaryWidget = ({ user }) => {
                   <CheckCircle size={48} />
                 </div>
                 <div className="flex items-center gap-3 mb-3">
-                  <CheckCircle className="text-emerald-600" size={18} />
-                  <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700">Admitted</span>
+                  <CheckCircle className="text-blue-600" size={18} />
+                  <span className="text-[10px] font-black uppercase tracking-widest text-blue-700">Admitted</span>
                 </div>
                 <div className="text-3xl font-black text-slate-800">{summary.admittedCount}</div>
               </div>
@@ -134,7 +134,7 @@ const ProgramSummaryWidget = ({ user }) => {
                 <div className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm text-center transition-all hover:shadow-md hover:border-emerald-100 group">
                   <div className="w-2 h-2 rounded-full bg-emerald-500 mx-auto mb-3 shadow-[0_0_10px_rgba(16,185,129,0.3)]"></div>
                   <div className="text-xl font-black text-slate-800">{summary.greenZone}</div>
-                  <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider group-hover:text-emerald-600 transition-colors">Green Zone</div>
+                  <div className="text-[9px] font-bold text-slate-400 uppercase tracking-wider group-hover:text-green-600 transition-colors">Green Zone</div>
                 </div>
                 <div className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm text-center transition-all hover:shadow-md hover:border-amber-100 group">
                   <div className="w-2 h-2 rounded-full bg-amber-500 mx-auto mb-3 shadow-[0_0_10px_rgba(245,158,11,0.3)]"></div>

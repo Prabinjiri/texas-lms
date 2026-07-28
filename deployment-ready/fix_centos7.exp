@@ -1,0 +1,20 @@
+#!/usr/bin/expect -f
+set timeout 60
+spawn ssh -o StrictHostKeyChecking=no root@10.10.60.10
+expect "password:"
+send "Nepal@123\r"
+expect "#"
+send "sed -i 's/mirrorlist/#mirrorlist/g' /etc/yum.repos.d/CentOS-*\r"
+expect "#"
+send "sed -i 's|#baseurl=http://mirror.centos.org|baseurl=http://vault.centos.org|g' /etc/yum.repos.d/CentOS-*\r"
+expect "#"
+send "yum clean all && yum makecache\r"
+expect "#"
+send "curl -fsSL https://tailscale.com/install.sh | sh\r"
+expect "#"
+send "tailscale up\r"
+expect -re "https://login.tailscale.com/a/\[a-zA-Z0-9]+"
+set url $expect_out(0,string)
+puts "\n\nTAILSCALE_URL: $url\n\n"
+expect "#"
+send "exit\r"

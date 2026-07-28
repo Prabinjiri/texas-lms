@@ -1,0 +1,10 @@
+#!/usr/bin/expect -f
+set timeout 10
+spawn ssh -o StrictHostKeyChecking=no root@10.10.60.10 "which certbot || ls -l /etc/letsencrypt"
+expect {
+    "assword:" {
+        send "Nepal@123\r"
+        exp_continue
+    }
+    eof
+}

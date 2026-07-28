@@ -403,6 +403,11 @@ function EditStudent() {
           </div>
 
           <div>
+            <label className="block text-gray-700 text-sm font-bold mb-2">Previous School / College</label>
+            <input type="text" name="previousSchool" value={formData.previousSchool} placeholder="e.g. St. Xavier's College" className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" onChange={handleChange} />
+          </div>
+
+          <div>
             <label className="block text-gray-700 text-sm font-bold mb-2">Location (Campus)</label>
             <select name="location" value={formData.location} className="w-full px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white" onChange={handleChange}>
               <option value="">Select Location</option>

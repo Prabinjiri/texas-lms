@@ -35,6 +35,7 @@ const SupervisorDashboard = () => {
   const [reassigning, setReassigning] = useState(false);
   const [reassignMessage, setReassignMessage] = useState('');
   const [agentSearch, setAgentSearch] = useState('');
+  const [leadFilter, setLeadFilter] = useState('all');
 
   const fetchDashboard = async () => {
     setLoading(true);
@@ -134,7 +135,12 @@ const SupervisorDashboard = () => {
 
   const selectAllLeads = (agentName) => {
     const leads = agentLeads[agentName] || [];
-    setSelectedLeads(new Set(leads.map(l => l.studentNumber)));
+    const displayLeads = leads.filter(l => {
+      if (leadFilter === 'called') return l.calls && l.calls.length > 0;
+      if (leadFilter === 'uncalled') return !l.calls || l.calls.length === 0;
+      return true;
+    });
+    setSelectedLeads(new Set(displayLeads.map(l => l.studentNumber)));
   };
 
   const handleReassign = async () => {
@@ -542,6 +548,12 @@ const SupervisorDashboard = () => {
             const leadsLoading = loadingAgentLeads[agent.name];
             const uncalledCount = leads.filter(l => !l.calls || l.calls.length === 0).length;
             const calledCount = leads.filter(l => l.calls && l.calls.length > 0).length;
+            
+            const displayLeads = leads.filter(l => {
+              if (leadFilter === 'called') return l.calls && l.calls.length > 0;
+              if (leadFilter === 'uncalled') return !l.calls || l.calls.length === 0;
+              return true;
+            });
 
             return (
               <div key={agent.name}>
@@ -633,12 +645,24 @@ const SupervisorDashboard = () => {
                       <p className="text-xl font-black text-emerald-600">{agent.hotLeads}</p>
                     </div>
                     {isExpanded && leads.length > 0 && (
-                      <button
-                        onClick={e => { e.stopPropagation(); selectAllLeads(agent.name); }}
-                        className="text-[10px] font-bold text-indigo-600 border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 rounded-lg px-2 py-1 transition"
-                      >
-                        Select All
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <select 
+                          value={leadFilter}
+                          onChange={(e) => { setLeadFilter(e.target.value); setSelectedLeads(new Set()); }}
+                          onClick={e => e.stopPropagation()}
+                          className="text-[10px] font-bold text-slate-600 border border-slate-200 bg-white rounded-lg px-2 py-1 outline-none focus:ring-1 focus:ring-indigo-500"
+                        >
+                          <option value="all">All ({leads.length})</option>
+                          <option value="called">Called ({calledCount})</option>
+                          <option value="uncalled">Uncalled ({uncalledCount})</option>
+                        </select>
+                        <button
+                          onClick={e => { e.stopPropagation(); selectAllLeads(agent.name); }}
+                          className="text-[10px] font-bold text-indigo-600 border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 rounded-lg px-2 py-1 transition"
+                        >
+                          Select All
+                        </button>
+                      </div>
                     )}
                     {isExpanded ? <ChevronDown size={16} className="text-slate-400" /> : <ChevronRight size={16} className="text-slate-400" />}
                   </div>
@@ -661,10 +685,10 @@ const SupervisorDashboard = () => {
                               <th className="px-4 py-2">
                                 <input
                                   type="checkbox"
-                                  checked={leads.length > 0 && leads.every(l => selectedLeads.has(l.studentNumber))}
+                                  checked={displayLeads.length > 0 && displayLeads.every(l => selectedLeads.has(l.studentNumber))}
                                   onChange={() => {
-                                    if (leads.every(l => selectedLeads.has(l.studentNumber))) setSelectedLeads(new Set());
-                                    else selectAllLeads(agent.name);
+                                    if (displayLeads.every(l => selectedLeads.has(l.studentNumber))) setSelectedLeads(new Set());
+                                    else selectAllLeads(agent.name, displayLeads);
                                   }}
                                   className="rounded"
                                 />
@@ -678,7 +702,7 @@ const SupervisorDashboard = () => {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-indigo-100/60">
-                            {leads.map(lead => {
+                            {displayLeads.map(lead => {
                               const lastCall = lead.calls && lead.calls.length > 0 ? lead.calls[lead.calls.length - 1] : null;
                               const callStatus = lastCall?.callStatus || 'Uncalled';
                               const isSelected = selectedLeads.has(lead.studentNumber);
@@ -715,6 +739,7 @@ const SupervisorDashboard = () => {
                                     <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                       lead.zone?.name === 'Green' ? 'bg-green-100 text-green-700' :
                                       lead.zone?.name === 'Yellow' ? 'bg-yellow-100 text-yellow-700' :
+                                      lead.zone?.name === 'Admitted' ? 'bg-blue-100 text-blue-700' :
                                       'bg-red-100 text-red-700'
                                     }`}>
                                       {lead.zone?.name || 'Red'}

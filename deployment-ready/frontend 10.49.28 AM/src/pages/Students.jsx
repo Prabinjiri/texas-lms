@@ -5,6 +5,7 @@ import { MessageCircle, MessageSquare, Mail, Calendar, User, Users, MapPin, Acti
 import WhatsAppModal from '../components/WhatsAppModal';
 import ViberModal from '../components/ViberModal';
 import EmailModal from '../components/EmailModal';
+import VoiceBroadcastModal from '../components/VoiceBroadcastModal';
 
 function Students() {
   const navigate = useNavigate();
@@ -68,6 +69,7 @@ function Students() {
   const [viberSelectedStudent, setViberSelectedStudent] = useState(null);
   const [viberModalOpen, setViberModalOpen] = useState(false);
   const [emailModalStudent, setEmailModalStudent] = useState(null);
+  const [broadcastModalOpen, setBroadcastModalOpen] = useState(false);
 
 
   const userRole = user?.role?.trim();
@@ -649,7 +651,14 @@ function Students() {
               </button>
             )}
             <button 
+              onClick={() => setBroadcastModalOpen(true)}
+              className="bg-purple-600 hover:bg-purple-700 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-purple-200 transition-all active:scale-[0.98] flex items-center gap-1.5"
+            >
+              <Phone size={14}/> Broadcast ({selectedStudents.length})
+            </button>
+            <button 
               onClick={handleBulkDelete} 
+
               className="bg-rose-500 hover:bg-rose-600 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-rose-200 transition-all active:scale-[0.98] flex items-center gap-1.5"
             >
               <Trash2 size={14}/> Delete ({selectedStudents.length})
@@ -871,7 +880,18 @@ function Students() {
       <div className="bg-white rounded-2xl shadow-sm border border-indigo-50 overflow-hidden mb-6">
         {/* Header */}
         <div className="hidden lg:grid lg:[grid-template-columns:repeat(14,minmax(0,1fr))] gap-2 px-6 py-3 bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase tracking-widest text-slate-500">
-          <div className="col-span-3">Student Info</div>
+          <div className="col-span-3 flex gap-3 items-center">
+            {showBulkActions && (
+              <input 
+                type="checkbox" 
+                className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 cursor-pointer"
+                checked={students.length > 0 && selectedStudents.length === students.length}
+                onChange={handleSelectAll}
+                title="Select All"
+              />
+            )}
+            <span>Student Info</span>
+          </div>
           <div className="col-span-2">Status & Activity</div>
           <div className="col-span-2">Scheduling</div>
           <div className="col-span-1 text-center">Comm</div>
@@ -1679,6 +1699,17 @@ function Students() {
         student={emailModalStudent} 
         onClose={() => setEmailModalStudent(null)} 
       />
+
+      {broadcastModalOpen && (
+        <VoiceBroadcastModal
+          selectedStudents={selectedStudents}
+          onClose={() => setBroadcastModalOpen(false)}
+          onSuccess={() => {
+            setSelectedStudents([]);
+            fetchStudents();
+          }}
+        />
+      )}
     </div>
   );
 }

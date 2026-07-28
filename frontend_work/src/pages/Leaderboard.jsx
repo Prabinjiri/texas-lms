@@ -215,7 +215,7 @@ const AgentBoard = () => {
         {[
           { label: 'Counselors', value: totals.counselors, icon: UserCheck, grad: 'from-violet-500 to-purple-600' },
           { label: 'Visits This Month', value: totals.visits, icon: Calendar, grad: 'from-blue-500 to-indigo-600' },
-          { label: 'Total Admitted', value: totals.admitted, icon: CheckCircle, grad: 'from-emerald-500 to-green-600' },
+          { label: 'Total Admitted', value: totals.admitted, icon: CheckCircle, grad: 'from-blue-500 to-blue-600' },
           { label: 'Hot Leads', value: totals.hotLeads, icon: Flame, grad: 'from-amber-500 to-orange-600' },
         ].map(s => (
           <div key={s.label} className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
@@ -260,7 +260,7 @@ const AgentBoard = () => {
                     <StatPill icon={Calendar}    label="visits/mo"   value={agent.visitsThisMonth} color="text-blue-700 bg-blue-50 border-blue-100" />
                     <StatPill icon={CheckCircle} label="completed"   value={agent.completedVisits} color="text-emerald-700 bg-emerald-50 border-emerald-100" />
                     <StatPill icon={Flame}       label="hot leads"   value={agent.hotLeads}        color="text-amber-700 bg-amber-50 border-amber-100" />
-                    <StatPill icon={Trophy}      label="admitted"    value={agent.totalAdmitted}   color="text-purple-700 bg-purple-50 border-purple-100" />
+                    <StatPill icon={Trophy}      label="admitted"    value={agent.totalAdmitted}   color="text-blue-700 bg-blue-50 border-blue-100" />
                   </div>
                   <div className="mt-2">
                     <ProgressBar value={agent.visitsThisMonth} max={topVisits} color={isTop3 ? ['bg-amber-500','bg-slate-400','bg-orange-400'][idx] : 'bg-indigo-400'} />
@@ -288,7 +288,7 @@ const AgentBoard = () => {
                   <XAxis type="number" tick={{ fontSize: 11, fill: '#94a3b8' }} />
                   <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: '#475569', fontWeight: 700 }} width={55} />
                   <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }} />
-                  <Bar dataKey="admitted" name="Admitted" radius={[0, 6, 6, 0]} fill="#22c55e" />
+                  <Bar dataKey="admitted" name="Admitted" radius={[0, 6, 6, 0]} fill="#3b82f6" />
                   <Bar dataKey="visits" name="Visits" radius={[0, 6, 6, 0]} fill="#6366f1" />
                 </BarChart>
               </ResponsiveContainer>
@@ -304,7 +304,7 @@ const AgentBoard = () => {
                 ['Visit scheduled', '+3', 'text-indigo-600'],
                 ['Hot lead', '+4', 'text-amber-600'],
                 ['Completed visit', '+5', 'text-purple-600'],
-                ['Student admitted', '+15', 'text-emerald-600'],
+                ['Student admitted', '+15', 'text-blue-600'],
               ].map(([label, pts, color]) => (
                 <div key={label} className="flex items-center justify-between text-xs">
                   <span className="text-slate-600">{label}</span>

@@ -1,0 +1,10 @@
+#!/usr/bin/expect -f
+set timeout 120
+spawn ssh -o StrictHostKeyChecking=no root@10.10.60.10 "/root/.acme.sh/acme.sh --issue -d pbx.tenleads.com --webroot /var/www/html --server letsencrypt --force"
+expect {
+    "assword:" {
+        send "Nepal@123\r"
+        exp_continue
+    }
+    eof
+}

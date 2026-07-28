@@ -25,7 +25,8 @@ export default function Reports() {
     { id: 'zone_distribution', name: 'Zone-wise Leads', description: 'Leads count broken down by Zone (Red, Yellow, Green, etc.).' },
     { id: 'program_zone_matrix', name: 'Program vs Zone Matrix', description: 'Matrix showing Red, Yellow, Green counts per Program.' },
     { id: 'sentiment_analysis', name: 'AI Sentiment Analysis', description: 'Call-by-call sentiment analysis logs and AI scores.' },
-    { id: 'agent_sentiment_summary', name: 'Agent-wise Sentiment Summary', description: 'Aggregated sentiment metrics grouped by Call Center Agent.' }
+    { id: 'agent_sentiment_summary', name: 'Agent-wise Sentiment Summary', description: 'Aggregated sentiment metrics grouped by Call Center Agent.' },
+    { id: 'system_logs', name: 'System Activity Logs', description: 'Export of system audit and user activity logs.' }
   ];
 
   const handleGenerate = async () => {

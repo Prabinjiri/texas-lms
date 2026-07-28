@@ -32,6 +32,14 @@ const locationMetadata = {
     badgeBg: 'bg-rose-100 text-rose-700',
     logo: '/app_logo.png', logoAlt: 'SOBM Logo'
   },
+  chatbot: {
+    name: 'AI Chatbot', bgColor: 'bg-[#2e3192]', lightBg: 'bg-slate-50',
+    textColor: 'text-[#2e3192]', borderColor: 'border-slate-200',
+    focusRing: 'focus:border-[#2e3192] focus:ring-[#2e3192]/10',
+    btnColor: 'bg-[#2e3192] hover:bg-[#1a1c66]',
+    badgeBg: 'bg-indigo-50 text-indigo-700',
+    logo: 'https://texasinternational.palmchatbot.com/images/texas/logo.png', logoAlt: 'Texas Logo'
+  },
 };
 
 function PublicLocationVisitForm() {
@@ -57,6 +65,11 @@ function PublicLocationVisitForm() {
 
   useEffect(() => {
     document.title = `${config.name} Visitor Registration`;
+    setFormData(prev => ({
+      ...prev,
+      location: config.name,
+      source: loc?.toLowerCase() === 'chatbot' ? 'Chatbot' : 'College Visit'
+    }));
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       setDeferredPrompt(e);
@@ -73,7 +86,7 @@ function PublicLocationVisitForm() {
       } catch (err) { console.error('Failed to load form data', err); }
     };
     fetchData();
-  }, []);
+  }, [loc, config]);
 
   const handleChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
 

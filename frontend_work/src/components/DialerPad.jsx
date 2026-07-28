@@ -389,7 +389,17 @@ const DialerPad = ({ initialNumber = '', student = null, onClose, user }) => {
       setUserAgent(ua);
     } catch (err) {
       console.error('WebRTC Setup Error:', err);
-      setError('WebRTC failed to initialize. Check settings.');
+      // We don't have access to issabel_host here if it failed before fetching, 
+      // but usually it fails on ua.start() due to SSL cert issue.
+      const hostMatch = err.message?.match(/wss:\/\/(.+?):/);
+      setError(
+        <>
+          WEBRTC FAILED TO INITIALIZE. CHECK SETTINGS.<br/>
+          <span style={{textTransform: 'none', fontSize: '9px'}} className="text-rose-300">
+            (If using self-signed SSL, <a href="#" onClick={(e) => { e.preventDefault(); alert('Please check your PBX SSL Certificate or WSS port 8089 connection.'); }} className="underline">click here for info</a>)
+          </span>
+        </>
+      );
     }
   };
 
@@ -579,12 +589,18 @@ const DialerPad = ({ initialNumber = '', student = null, onClose, user }) => {
   const handleHangup = async () => {
     if (callMode === 'browser') {
       if (session) {
-        session.bye();
+        try {
+          // Attempt both methods; one will throw depending on session state, but that's fine.
+          if (session.cancel) await session.cancel();
+          if (session.bye) await session.bye();
+        } catch (e) {
+          console.error("Hangup handled:", e);
+        }
         setSession(null);
-        setIsCalling(false);
-        setStatusMessage('Call ended.');
-        setTimeout(() => setStatusMessage(''), 2000);
       }
+      setIsCalling(false);
+      setStatusMessage('Call ended.');
+      setTimeout(() => setStatusMessage(''), 2000);
       return;
     }
     const agentExtension = user?.extension;
@@ -600,6 +616,7 @@ const DialerPad = ({ initialNumber = '', student = null, onClose, user }) => {
       setTimeout(() => setStatusMessage(''), 2000);
     } catch (err) {
       setError(err.response?.data?.error || 'Failed to hang up.');
+      setIsCalling(false); // Force close the call state even on error so user isn't stuck
     } finally {
       setIsHangupLoading(false);
     }

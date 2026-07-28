@@ -5,7 +5,7 @@ import {
   Users, Phone, Calendar, Footprints, CheckCircle, 
   TrendingUp, TrendingDown, Target, Zap, BarChart3, PieChart as PieChartIcon, 
   Search, Plus, ArrowUpRight, Filter, ChevronDown, Download, MessageCircle, Mail, Brain,
-  Activity, GraduationCap, Award, PhoneCall, MessageSquare, Sparkles, Shield, Gauge
+  Activity, GraduationCap, Award, PhoneCall, MessageSquare, Sparkles, Shield, Gauge, AlertTriangle
 } from 'lucide-react';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, 
@@ -18,6 +18,7 @@ import ViberModal from './components/ViberModal';
 import EmailModal from './components/EmailModal';
 import LeaderboardWidget from './components/LeaderboardWidget';
 import ProgramSummaryWidget from './components/ProgramSummaryWidget';
+import ChatbotStatsWidget from './components/ChatbotStatsWidget';
 import ProgramSummaryTable from './components/ProgramSummaryTable';
 import AdmissionPerformanceWidget from './components/AdmissionPerformanceWidget';
 import DepartmentPerformanceWidget from './components/DepartmentPerformanceWidget';
@@ -252,52 +253,112 @@ function Dashboard() {
 
   const [inlineCallNotes, setInlineCallNotes] = useState({});
   const [plannedVisitDates, setPlannedVisitDates] = useState({});
-  const [savingVisitDate, setSavingVisitDate] = useState({});
+  const [specialCallFilter, setSpecialCallFilter] = useState('');
   const [visitFilter, setVisitFilter] = useState(''); // 'YYYY-MM-DD' to filter by date
+  const [visitFilterTo, setVisitFilterTo] = useState(''); // 'YYYY-MM-DD' for date range end
   const [dashboardCurrentPage, setDashboardCurrentPage] = useState(1);
   const [dashboardItemsPerPage, setDashboardItemsPerPage] = useState(7);
   const [showVisitDetails, setShowVisitDetails] = useState(false);
   const [callStatusFilter, setCallStatusFilter] = useState('all'); // 'all' | 'uncalled' | 'called' | 'not_received'
   const [inlineCallStatus, setInlineCallStatus] = useState({});
 
-  const filteredDashboardStudents = useMemo(() => {
-    return callCenterDashboardData.students
-      .filter(s => {
-        // 1. Visit / date filter
-        if (visitFilter) {
-          if (visitFilter === 'followup_today') {
-            const fuDate = getKathmanduDateString(s.nextFollowUpDate);
-            if (fuDate !== todayStr) return false;
-          } else {
-            const pvDate = getKathmanduDateString(s.plannedVisitDate);
-            if (!pvDate) return false;
+  const getStudentActivity = React.useCallback((s) => {
+    let hasActivityInRange = false;
+    let relevantCalls = s.calls || [];
 
+    if (visitFilter && !['followup_today', 'this_week', 'all_upcoming'].includes(visitFilter)) {
+      const checkDateInRange = (dateStr) => {
+        if (!dateStr) return false;
+        if (visitFilterTo) return dateStr >= visitFilter && dateStr <= visitFilterTo;
+        return dateStr === visitFilter;
+      };
+
+      const eDate = getKathmanduDateString(s.entryDate);
+      const pvDate = getKathmanduDateString(s.plannedVisitDate);
+      const fuDate = getKathmanduDateString(s.nextFollowUpDate);
+      
+      const entryInRange = checkDateInRange(eDate);
+      const pvInRange = checkDateInRange(pvDate);
+      const fuInRange = checkDateInRange(fuDate);
+      
+      relevantCalls = (s.calls || []).filter(call => {
+        return checkDateInRange(getKathmanduDateString(call.callDate));
+      });
+
+      hasActivityInRange = entryInRange || pvInRange || fuInRange || relevantCalls.length > 0;
+    } else if (visitFilter === 'followup_today') {
+       const fuDate = getKathmanduDateString(s.nextFollowUpDate);
+       hasActivityInRange = fuDate === todayStr;
+    } else if (visitFilter === 'this_week' || visitFilter === 'all_upcoming') {
+        const pvDate = getKathmanduDateString(s.plannedVisitDate);
+        if (pvDate) {
             const parts = todayStr.split('-').map(Number);
             const localToday = new Date(parts[0], parts[1] - 1, parts[2]);
             const dayOfWeek = localToday.getDay();
-
             const sundayDate = new Date(localToday);
             sundayDate.setDate(localToday.getDate() - dayOfWeek);
             const sundayStr = getKathmanduDateString(sundayDate);
-
             const fridayDate = new Date(localToday);
             fridayDate.setDate(localToday.getDate() - dayOfWeek + 5);
             const fridayStr = getKathmanduDateString(fridayDate);
 
             if (visitFilter === 'this_week') {
-              if (!(pvDate >= sundayStr && pvDate <= fridayStr)) return false;
-            } else if (visitFilter === 'all_upcoming') {
-              if (!(pvDate >= todayStr)) return false;
-            } else if (pvDate !== visitFilter) {
-              return false;
+                hasActivityInRange = pvDate >= sundayStr && pvDate <= fridayStr;
+            } else {
+                hasActivityInRange = pvDate >= todayStr;
             }
+        }
+    } else {
+        hasActivityInRange = true;
+    }
+
+    const sortedCalls = [...relevantCalls].sort((a, b) => new Date(a.callDate) - new Date(b.callDate));
+    
+    return {
+      hasActivityInRange,
+      lastCall: sortedCalls.length > 0 ? sortedCalls[sortedCalls.length - 1] : null,
+      relevantCount: sortedCalls.length
+    };
+  }, [visitFilter, visitFilterTo, todayStr]);
+
+  const filteredDashboardStudents = useMemo(() => {
+    return callCenterDashboardData.students
+      .filter(s => {
+        const { hasActivityInRange, lastCall, relevantCount } = getStudentActivity(s);
+
+        const isAdmitted = s.zone?.name?.toLowerCase() === 'admitted';
+        const isRedZone = s.zone?.name?.toLowerCase() === 'red';
+        const isExcludedFromFollowups = isAdmitted || isRedZone;
+
+        if (specialCallFilter === 'overdue') {
+          if (isExcludedFromFollowups) return false;
+          const fuDate = getKathmanduDateString(s.nextFollowUpDate);
+          const isRedTier = (s.leadTier || '').trim().toLowerCase() === 'hot';
+          if (!fuDate || fuDate >= todayStr || !isRedTier) return false;
+        } else if (specialCallFilter === 'stale') {
+          if (isExcludedFromFollowups) return false;
+          const entryDate = getKathmanduDateString(s.createdAt || s.entryDate);
+          if (!entryDate) return false;
+          const diffDaysEntry = (new Date(todayStr) - new Date(entryDate)) / (1000 * 60 * 60 * 24);
+          if (diffDaysEntry < 7) return false;
+          if (relevantCount > 0) {
+            const callDate = getKathmanduDateString(lastCall.callDate);
+            const diffDaysCall = (new Date(todayStr) - new Date(callDate)) / (1000 * 60 * 60 * 24);
+            if (diffDaysCall < 7) return false;
           }
         }
 
+        // Exclude admitted and red zone from followup_today filter
+        if (visitFilter === 'followup_today' && isExcludedFromFollowups) {
+          return false;
+        }
+
+        // 1. Visit / date filter
+        if (!hasActivityInRange) return false;
+
         // 2. Call status filter
-        const lastCall = s.calls && s.calls.length > 0 ? s.calls[s.calls.length - 1] : null;
         if (callStatusFilter === 'uncalled') {
-          return !s.calls || s.calls.length === 0;
+          return relevantCount === 0;
         }
         if (callStatusFilter === 'called') {
           if (!lastCall) return false;
@@ -305,7 +366,7 @@ function Dashboard() {
           return status !== 'call not received' && status !== 'no answer' && status !== 'busy';
         }
         if (callStatusFilter === 'called_any') {
-          return s.calls && s.calls.length > 0;
+          return relevantCount > 0;
         }
         if (callStatusFilter === 'not_received') {
           if (!lastCall) return false;
@@ -331,8 +392,8 @@ function Dashboard() {
         return true;
       })
       .sort((a, b) => {
-        const aHasNoCallOrNote = !a.calls || a.calls.length === 0 || !a.calls[a.calls.length - 1].callRemarks || !a.calls[a.calls.length - 1].callRemarks.trim();
-        const bHasNoCallOrNote = !b.calls || b.calls.length === 0 || !b.calls[b.calls.length - 1].callRemarks || !b.calls[b.calls.length - 1].callRemarks.trim();
+        const aHasNoCallOrNote = !a.calls || a.calls.length === 0 || !a.calls[a.calls.length - 1]?.callRemarks || typeof a.calls[a.calls.length - 1].callRemarks !== 'string' || !a.calls[a.calls.length - 1].callRemarks.trim();
+        const bHasNoCallOrNote = !b.calls || b.calls.length === 0 || !b.calls[b.calls.length - 1]?.callRemarks || typeof b.calls[b.calls.length - 1].callRemarks !== 'string' || !b.calls[b.calls.length - 1].callRemarks.trim();
 
         if (aHasNoCallOrNote && !bHasNoCallOrNote) return -1;
         if (!aHasNoCallOrNote && bHasNoCallOrNote) return 1;
@@ -355,7 +416,7 @@ function Dashboard() {
         if (!aIsToday && bIsToday) return 1;
         return 0;
       });
-  }, [callCenterDashboardData.students, visitFilter, callStatusFilter, todayStr]);
+  }, [callCenterDashboardData.students, visitFilter, visitFilterTo, getStudentActivity, callStatusFilter, specialCallFilter, todayStr]);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
 
@@ -760,12 +821,21 @@ function Dashboard() {
           <div key={widgetKey} className="col-span-12 lg:col-span-6">
             <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 flex flex-col justify-between min-h-[350px]">
               <div>
-                <SectionHeader title="Campus Coverage" subtitle="Total physical visits" icon={Users} />
-                <div className="space-y-3 mt-4">
+                <SectionHeader title="Campus Coverage" subtitle="Physical Visits & Digital Leads" icon={Users} />
+                
+                {/* Header Row */}
+                <div className="flex items-center justify-end gap-2 sm:gap-6 px-3 mt-6 mb-2">
+                  <span className="text-[9px] font-black uppercase text-slate-400 w-10 text-center">Today</span>
+                  <span className="text-[9px] font-black uppercase text-slate-400 w-10 text-center">Week</span>
+                  <span className="text-[9px] font-black uppercase text-slate-400 w-10 text-center">Month</span>
+                  <span className="text-[9px] font-black uppercase text-slate-400 w-12 text-center border-l border-slate-200 pl-2">Total</span>
+                </div>
+
+                <div className="space-y-3">
                   {[
-                    { label: 'TIC', sub: 'International', val: stats.totalVisitedTIC, color: 'emerald' },
-                    { label: 'TM', sub: 'Mgmt & IT', val: stats.totalVisitedTCMIT, color: 'indigo' },
-                    { label: 'SB', sub: 'SOBM', val: stats.totalVisitedSOBM, color: 'rose' }
+                    { label: 'TIC', sub: 'International', today: stats.visitedTodayTIC, week: stats.visitedThisWeekTIC, month: stats.visitedThisMonthTIC, total: stats.totalVisitedTIC, color: 'emerald' },
+                    { label: 'TM', sub: 'Mgmt & IT', today: stats.visitedTodayTCMIT, week: stats.visitedThisWeekTCMIT, month: stats.visitedThisMonthTCMIT, total: stats.totalVisitedTCMIT, color: 'indigo' },
+                    { label: 'SB', sub: 'SOBM', today: stats.visitedTodaySOBM, week: stats.visitedThisWeekSOBM, month: stats.visitedThisMonthSOBM, total: stats.totalVisitedSOBM, color: 'rose' }
                   ].map(loc => (
                     <div 
                       key={loc.label} 
@@ -774,28 +844,41 @@ function Dashboard() {
                     >
                       <div className="flex items-center gap-3">
                         <div className={`w-9 h-9 rounded-xl bg-${loc.color}-100 flex items-center justify-center text-${loc.color}-600 font-black text-xs group-hover/item:scale-110 transition-transform`}>{loc.label}</div>
-                        <span className="text-xs font-bold text-slate-600">{loc.sub}</span>
+                        <span className="text-xs font-bold text-slate-600 hidden sm:block">{loc.sub}</span>
                       </div>
-                      <span className="text-sm font-black text-slate-900 group-hover/item:text-indigo-600 transition-colors">{loc.val || 0}</span>
+                      
+                      <div className="flex items-center gap-2 sm:gap-6">
+                        <span className="text-xs font-bold text-slate-500 w-10 text-center">{loc.today || 0}</span>
+                        <span className="text-xs font-bold text-slate-500 w-10 text-center">{loc.week || 0}</span>
+                        <span className="text-xs font-bold text-slate-500 w-10 text-center">{loc.month || 0}</span>
+                        <span className="text-sm font-black text-slate-900 w-12 text-center border-l border-slate-200 pl-2 group-hover/item:text-indigo-600 transition-colors">{loc.total || 0}</span>
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
+
               <div className="pt-4 mt-4 border-t border-slate-100 flex flex-col gap-2">
-                <div 
-                  className="flex items-center justify-between cursor-pointer group/web hover:bg-indigo-50/50 p-2 rounded-xl transition-all"
-                  onClick={() => navigate('/students?source=Website')}
-                >
-                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest group-hover/web:text-indigo-600 transition-colors">Total Webleads</span>
-                  <span className="text-xl font-black text-indigo-600">{stats.totalWebleads || 0}</span>
-                </div>
-                <div 
-                  className="flex items-center justify-between cursor-pointer group/fb hover:bg-blue-50/50 p-2 rounded-xl transition-all"
-                  onClick={() => navigate('/students?source=Facebook')}
-                >
-                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest group-hover/fb:text-blue-600 transition-colors">Total Facebook Leads</span>
-                  <span className="text-xl font-black text-blue-600">{stats.totalFacebookLeads || 0}</span>
-                </div>
+                {[
+                  { title: 'Total Webleads', today: stats.websiteLeadsToday, week: stats.websiteLeadsThisWeek, month: stats.websiteLeadsThisMonth, total: stats.totalWebleads, hover: 'hover:bg-indigo-50/50 group/web', textHover: 'group-hover/web:text-indigo-600', valColor: 'text-indigo-600', nav: 'Website' },
+                  { title: 'Facebook Leads', today: stats.facebookLeadsToday, week: stats.facebookLeadsThisWeek, month: stats.facebookLeadsThisMonth, total: stats.totalFacebookLeads, hover: 'hover:bg-blue-50/50 group/fb', textHover: 'group-hover/fb:text-blue-600', valColor: 'text-blue-600', nav: 'Facebook' }
+                ].map(item => (
+                  <div 
+                    key={item.title}
+                    className={`flex items-center justify-between cursor-pointer p-2 rounded-xl transition-all ${item.hover}`}
+                    onClick={() => navigate(`/students?source=${item.nav}`)}
+                  >
+                    <span className={`text-[10px] font-black text-slate-400 uppercase tracking-widest transition-colors ${item.textHover}`}>
+                      {item.title}
+                    </span>
+                    <div className="flex items-center gap-2 sm:gap-6">
+                      <span className="text-xs font-bold text-slate-400 w-10 text-center">{item.today || 0}</span>
+                      <span className="text-xs font-bold text-slate-400 w-10 text-center">{item.week || 0}</span>
+                      <span className="text-xs font-bold text-slate-400 w-10 text-center">{item.month || 0}</span>
+                      <span className={`text-lg font-black w-12 text-center border-l border-slate-200 pl-2 ${item.valColor}`}>{item.total || 0}</span>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
@@ -1580,9 +1663,10 @@ function Dashboard() {
                       key={idx}
                       onClick={() => {
                         setCallStatusFilter(prev => prev === item.filter ? 'all' : item.filter);
+                        setSpecialCallFilter('');
                         setDashboardCurrentPage(1);
                       }}
-                      className={`rounded-xl border p-4 flex flex-col justify-between text-left transition-all duration-200 hover:shadow-md cursor-pointer ${isActive ? item.activeBg : item.inactiveBg}`}
+                      className={`rounded-xl border p-4 flex flex-col justify-between text-left transition-all duration-200 hover:shadow-md cursor-pointer ${isActive && !specialCallFilter ? item.activeBg : item.inactiveBg}`}
                     >
                       <p className={`text-xs font-bold ${item.textClass}`}>{item.label}</p>
                       <p className="text-3xl font-black text-slate-900 mt-2">{item.value}</p>
@@ -1590,6 +1674,56 @@ function Dashboard() {
                   );
                 })}
               </div>
+            </div>
+
+            {/* Overdue and Stale Leads Action Buttons */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6">
+              <button
+                onClick={() => { setSpecialCallFilter(prev => prev === 'overdue' ? '' : 'overdue'); setDashboardCurrentPage(1); }}
+                className={`flex items-center p-5 rounded-2xl border transition-all hover:shadow-lg hover:-translate-y-0.5 ${specialCallFilter === 'overdue' ? 'bg-red-500 border-red-600 shadow-md shadow-red-200' : 'bg-red-50 border-red-200 hover:bg-red-100'}`}
+              >
+                <div className={`p-4 rounded-xl ${specialCallFilter === 'overdue' ? 'bg-white/20 text-white' : 'bg-white text-red-500 shadow-sm'}`}>
+                  <AlertTriangle size={28} />
+                </div>
+                <div className="ml-5 text-left">
+                  <h4 className={`text-sm font-black uppercase tracking-widest ${specialCallFilter === 'overdue' ? 'text-red-100' : 'text-red-500'}`}>OVERDUE FOLLOW-UPS</h4>
+                  <div className={`text-2xl font-black mt-1 ${specialCallFilter === 'overdue' ? 'text-white' : 'text-slate-800'}`}>
+                    {(callCenterDashboardData.students || []).filter(s => {
+                      const fuDate = getKathmanduDateString(s.nextFollowUpDate);
+                      const isRed = (s.leadTier || '').trim().toLowerCase() === 'hot';
+                      const isAdmitted = s.zone?.name?.toLowerCase() === 'admitted';
+                      return fuDate && fuDate < todayStr && isRed && !isAdmitted;
+                    }).length} <span className={`text-sm font-bold ml-1 ${specialCallFilter === 'overdue' ? 'text-red-200' : 'text-slate-500'}`}>Leads in Red Zone</span>
+                  </div>
+                </div>
+              </button>
+
+              <button
+                onClick={() => { setSpecialCallFilter(prev => prev === 'stale' ? '' : 'stale'); setDashboardCurrentPage(1); }}
+                className={`flex items-center p-5 rounded-2xl border transition-all hover:shadow-lg hover:-translate-y-0.5 ${specialCallFilter === 'stale' ? 'bg-indigo-600 border-indigo-700 shadow-md shadow-indigo-200' : 'bg-indigo-50 border-indigo-200 hover:bg-indigo-100'}`}
+              >
+                <div className={`p-4 rounded-xl text-2xl flex items-center justify-center ${specialCallFilter === 'stale' ? 'bg-white/20' : 'bg-white shadow-sm'}`}>
+                  🕵️
+                </div>
+                <div className="ml-5 text-left">
+                  <h4 className={`text-sm font-black uppercase tracking-widest ${specialCallFilter === 'stale' ? 'text-indigo-200' : 'text-indigo-600'}`}>STALE LEADS</h4>
+                  <div className={`text-2xl font-black mt-1 ${specialCallFilter === 'stale' ? 'text-white' : 'text-slate-800'}`}>
+                    {(callCenterDashboardData.students || []).filter(s => {
+                      const isAdmitted = s.zone?.name?.toLowerCase() === 'admitted';
+                      if (isAdmitted) return false;
+                      const entryDate = getKathmanduDateString(s.createdAt || s.entryDate);
+                      if (!entryDate) return false;
+                      const diffDaysEntry = (new Date(todayStr) - new Date(entryDate)) / (1000 * 60 * 60 * 24);
+                      if (diffDaysEntry < 7) return false;
+                      const { relevantCount, lastCall } = getStudentActivity(s);
+                      if (relevantCount === 0) return true;
+                      const callDate = getKathmanduDateString(lastCall.callDate);
+                      const diffDaysCall = (new Date(todayStr) - new Date(callDate)) / (1000 * 60 * 60 * 24);
+                      return diffDaysCall >= 7;
+                    }).length} <span className={`text-sm font-bold ml-1 ${specialCallFilter === 'stale' ? 'text-indigo-200' : 'text-slate-500'}`}>Ignored for 7+ days</span>
+                  </div>
+                </div>
+              </button>
             </div>
 
             {/* ── Section 3: Assigned Students Call History ── */}
@@ -1643,7 +1777,9 @@ function Dashboard() {
                   <div className="flex items-center gap-1.5">
                     <span className="text-[10px] font-black text-slate-400 uppercase">Filter Date:</span>
                     <input type="date" className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:ring-2 focus:ring-blue-400 focus:outline-none bg-white text-slate-800" value={visitFilter && !['followup_today','this_week','all_upcoming'].includes(visitFilter) ? visitFilter : ''} onChange={e => { setVisitFilter(e.target.value); setDashboardCurrentPage(1); }} />
-                    {visitFilter && <button onClick={() => setVisitFilter('')} className="text-[10px] font-bold text-red-500 hover:text-red-700 border border-red-200 rounded-lg px-2 py-1 bg-white">Clear</button>}
+                    <span className="text-[10px] font-black text-slate-400 uppercase">To</span>
+                    <input type="date" className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 focus:ring-2 focus:ring-blue-400 focus:outline-none bg-white text-slate-800" value={visitFilterTo} onChange={e => { setVisitFilterTo(e.target.value); setDashboardCurrentPage(1); }} min={visitFilter && !['followup_today','this_week','all_upcoming'].includes(visitFilter) ? visitFilter : undefined} />
+                    {visitFilter && <button onClick={() => { setVisitFilter(''); setVisitFilterTo(''); }} className="text-[10px] font-bold text-red-500 hover:text-red-700 border border-red-200 rounded-lg px-2 py-1 bg-white">Clear</button>}
                   </div>
                 </div>
               </div>
@@ -1653,29 +1789,40 @@ function Dashboard() {
                 <div className="flex items-center gap-1.5">
                   {[
                     { id: 'all', label: '📞 All Students', count: callCenterDashboardData.students?.length || 0 },
-                    { id: 'uncalled', label: '🆕 Uncalled', count: (callCenterDashboardData.students || []).filter(s => !s.calls || s.calls.length === 0).length },
+                    { id: 'uncalled', label: '🆕 Uncalled', count: (callCenterDashboardData.students || []).filter(s => {
+                      const { hasActivityInRange, relevantCount } = getStudentActivity(s);
+                      if (!hasActivityInRange) return false;
+                      return relevantCount === 0;
+                    }).length },
                     { id: 'called', label: '🟢 Called (Received)', count: (callCenterDashboardData.students || []).filter(s => {
-                      const lastCall = s.calls && s.calls.length > 0 ? s.calls[s.calls.length - 1] : null;
-                      if (!lastCall) return false;
+                      const { hasActivityInRange, lastCall } = getStudentActivity(s);
+                      if (!hasActivityInRange || !lastCall) return false;
                       const status = (lastCall.callStatus || '').trim().toLowerCase();
                       return status !== 'call not received' && status !== 'no answer' && status !== 'busy';
                     }).length },
                     { id: 'not_received', label: '🔴 Not Received', count: (callCenterDashboardData.students || []).filter(s => {
-                      const lastCall = s.calls && s.calls.length > 0 ? s.calls[s.calls.length - 1] : null;
-                      if (!lastCall) return false;
+                      const { hasActivityInRange, lastCall } = getStudentActivity(s);
+                      if (!hasActivityInRange || !lastCall) return false;
                       const status = (lastCall.callStatus || '').trim().toLowerCase();
                       return status === 'call not received' || status === 'no answer' || status === 'busy';
                     }).length },
-                  ].map(tab => (
-                    <button
-                      key={tab.id}
-                      onClick={() => { setCallStatusFilter(tab.id); setDashboardCurrentPage(1); }}
-                      className={`text-xs font-bold rounded-lg px-3 py-1.5 transition-all flex items-center gap-1.5 ${callStatusFilter === tab.id ? 'bg-blue-600 text-white shadow-sm shadow-blue-100' : 'bg-slate-50 border border-slate-200 text-slate-600 hover:bg-slate-100'}`}
-                    >
-                      <span>{tab.label}</span>
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${callStatusFilter === tab.id ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'}`}>{tab.count}</span>
-                    </button>
-                  ))}
+                  ].map(tab => {
+                    const isActive = callStatusFilter === tab.id && !specialCallFilter;
+                    return (
+                      <button
+                        key={tab.id}
+                        onClick={() => { setCallStatusFilter(tab.id); setSpecialCallFilter(''); setDashboardCurrentPage(1); }}
+                        className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                          isActive 
+                            ? 'bg-blue-50 text-blue-700 border border-blue-200 shadow-sm' 
+                            : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:border-slate-300'
+                        }`}
+                      >
+                        <span>{tab.label}</span>
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${isActive ? 'bg-blue-100 text-blue-800' : 'bg-slate-100 text-slate-600'}`}>{tab.count}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1961,6 +2108,8 @@ function Dashboard() {
           </div>
         );
       }
+      case 'widget_chatbot_stats':
+        return <ChatbotStatsWidget key={widgetKey} stats={stats} />;
       case 'widget_system_status':
         return (
           <div key={widgetKey} className="col-span-12">

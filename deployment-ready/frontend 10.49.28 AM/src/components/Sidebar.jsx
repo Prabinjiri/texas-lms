@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { LayoutDashboard, GraduationCap, BookOpen, Calendar, MapPin, Users, User, Database, BarChart2, LogOut, Phone, Activity, Download, MessageCircle, Kanban, Mail, Trophy, HelpCircle, Brain, X, ChevronDown, Plus } from 'lucide-react';
+import { LayoutDashboard, GraduationCap, BookOpen, Calendar, MapPin, Users, User, Database, BarChart2, LogOut, Phone, Activity, Download, MessageCircle, Kanban, Mail, Trophy, HelpCircle, Brain, X, ChevronDown, Plus, Volume2 } from 'lucide-react';
 
 function Sidebar({ isOpen, onClose }) {
   const navigate = useNavigate();
@@ -312,6 +312,14 @@ function Sidebar({ isOpen, onClose }) {
           
           {(hasMenuAccess('menu_report') || hasMenuAccess('menu_daily_report')) && (
             <>
+              <div className="px-3 py-1 mt-3 text-[9px] font-black text-slate-400 uppercase tracking-widest">Tools</div>
+              <li>
+                <NavLink to="/broadcast" className={({ isActive }) => `flex items-center px-3 py-2 rounded-lg transition-all duration-200 group ${isActive ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-600 hover:bg-slate-50 hover:text-indigo-600'}`}>
+                  <Volume2 size={16} className={`mr-2.5 transition-colors ${location.pathname === '/broadcast' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500'}`} />
+                  <span className="font-bold text-xs">Voice Broadcast</span>
+                </NavLink>
+              </li>
+              
               <div className="px-3 py-1 mt-3 text-[9px] font-black text-slate-400 uppercase tracking-widest">Analytics</div>
               {hasMenuAccess('menu_report') && (
                 <li>

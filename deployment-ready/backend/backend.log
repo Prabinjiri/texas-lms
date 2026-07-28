@@ -14592,3 +14592,112 @@ Failed to send automated EOD report: Error: Email system is not configured.
     at async /Users/prabin/Desktop/leads/deployment-ready/backend/index.js:5351:5
     at async Timeout._onTimeout (/Users/prabin/Desktop/leads/deployment-ready/backend/node_modules/node-cron/dist/scheduler/runner.cjs:115:44)
 [2026-07-01T12:32:29.100Z] [PID: 29779] [32m[NODE-CRON][32m [33m[WARN][0m missed execution at Wed Jul 01 2026 18:00:00 GMT+0545 (Nepal Time)! Possible blocking IO or high CPU user at the same process used by node-cron.
+[2026-07-02T12:26:11.641Z] [PID: 29779] [32m[NODE-CRON][32m [33m[WARN][0m missed execution at Thu Jul 02 2026 18:00:00 GMT+0545 (Nepal Time)! Possible blocking IO or high CPU user at the same process used by node-cron.
+Generating automated EOD Report...
+Failed to send automated EOD report: Error: Email system is not configured.
+    at sendEmail (/Users/prabin/Desktop/leads/deployment-ready/backend/index.js:94:27)
+    at async /Users/prabin/Desktop/leads/deployment-ready/backend/index.js:5351:5
+    at async Timeout._onTimeout (/Users/prabin/Desktop/leads/deployment-ready/backend/node_modules/node-cron/dist/scheduler/runner.cjs:115:44)
+[2026-07-04T12:29:02.794Z] [PID: 29779] [32m[NODE-CRON][32m [33m[WARN][0m missed execution at Sat Jul 04 2026 18:00:00 GMT+0545 (Nepal Time)! Possible blocking IO or high CPU user at the same process used by node-cron.
+[2026-07-05T12:15:44.001Z] [PID: 29779] [32m[NODE-CRON][32m [33m[WARN][0m missed execution at Sun Jul 05 2026 18:00:00 GMT+0545 (Nepal Time)! Possible blocking IO or high CPU user at the same process used by node-cron.
+2026-07-06T06:13:29.460Z - POST /api/auth/login
+[Login] Failed: Incorrect password for admin
+2026-07-06T06:13:34.778Z - POST /api/auth/login
+Generating automated EOD Report...
+Failed to send automated EOD report: Error: Email system is not configured.
+    at sendEmail (/Users/prabin/Desktop/leads/deployment-ready/backend/index.js:94:27)
+    at async /Users/prabin/Desktop/leads/deployment-ready/backend/index.js:5351:5
+    at async Timeout._onTimeout (/Users/prabin/Desktop/leads/deployment-ready/backend/node_modules/node-cron/dist/scheduler/runner.cjs:115:44)
+Generating automated EOD Report...
+Failed to send automated EOD report: Error: Email system is not configured.
+    at sendEmail (/Users/prabin/Desktop/leads/deployment-ready/backend/index.js:94:27)
+    at async /Users/prabin/Desktop/leads/deployment-ready/backend/index.js:5351:5
+    at async Timeout._onTimeout (/Users/prabin/Desktop/leads/deployment-ready/backend/node_modules/node-cron/dist/scheduler/runner.cjs:115:44)
+[2026-07-08T12:29:57.945Z] [PID: 29779] [32m[NODE-CRON][32m [33m[WARN][0m missed execution at Wed Jul 08 2026 18:00:00 GMT+0545 (Nepal Time)! Possible blocking IO or high CPU user at the same process used by node-cron.
+2026-07-09T03:53:11.210Z - GET /api/notifications/upcoming-followups
+2026-07-09T03:53:11.222Z - GET /api/supervisor/dashboard
+2026-07-09T03:53:11.224Z - GET /api/public/programs
+2026-07-09T03:53:11.228Z - GET /api/notifications/upcoming-followups
+2026-07-09T03:53:11.229Z - GET /api/supervisor/dashboard
+2026-07-09T03:53:11.229Z - GET /api/public/programs
+2026-07-09T03:53:11.229Z - GET /api/dashboard/program-summary-all
+2026-07-09T03:53:11.230Z - GET /api/dashboard/program-summary-all
+2026-07-09T03:53:11.232Z - GET /api/dashboard/department-performance
+[DashboardAPI] GET /department-performance
+2026-07-09T03:53:11.234Z - GET /api/dashboard/department-performance
+[DashboardAPI] GET /department-performance
+2026-07-09T03:53:11.234Z - GET /api/dashboard/my-performance
+[DashboardAPI] GET /my-performance
+2026-07-09T03:53:11.235Z - GET /api/dashboard/my-performance
+[DashboardAPI] GET /my-performance
+2026-07-09T03:53:11.235Z - GET /api/leaderboard
+2026-07-09T03:53:11.237Z - GET /api/leaderboard
+2026-07-09T03:53:11.239Z - GET /api/dashboard/program-summary-counselor
+2026-07-09T03:53:11.241Z - GET /api/dashboard/program-summary-counselor
+2026-07-09T03:53:11.242Z - GET /api/leaderboard/agents
+2026-07-09T03:53:11.242Z - GET /api/leaderboard/agents
+2026-07-09T03:53:11.243Z - GET /api/dashboard/admission-performance
+[DashboardAPI] GET /admission-performance
+2026-07-09T03:53:11.244Z - GET /api/dashboard/admission-performance
+[DashboardAPI] GET /admission-performance
+2026-07-09T03:53:11.245Z - GET /api/zones
+2026-07-09T03:53:11.245Z - GET /api/zones
+2026-07-09T03:53:11.246Z - GET /api/dashboard/counselor-summary
+[DashboardAPI] GET /counselor-summary
+2026-07-09T03:53:11.246Z - GET /api/dashboard/counselor-summary
+[DashboardAPI] GET /counselor-summary
+2026-07-09T03:53:11.248Z - GET /api/students?filter=mystudents&limit=5
+2026-07-09T03:53:11.249Z - GET /api/students?filter=mystudents&limit=5
+2026-07-09T03:53:11.249Z - GET /api/dashboard/stats
+[DashboardAPI] GET /stats
+2026-07-09T03:53:11.249Z - GET /api/dashboard/stats
+[DashboardAPI] GET /stats
+2026-07-09T03:53:11.253Z - GET /api/dashboard/callcenter-summary
+[DashboardAPI] GET /callcenter-summary
+2026-07-09T03:53:11.253Z - GET /api/dashboard/callcenter-summary
+[DashboardAPI] GET /callcenter-summary
+2026-07-09T03:53:11.254Z - GET /api/dashboard/agent-summary
+[DashboardAPI] GET /agent-summary
+2026-07-09T03:53:11.254Z - GET /api/dashboard/agent-summary
+[DashboardAPI] GET /agent-summary
+2026-07-09T03:53:11.255Z - GET /api/dashboard/level-summary
+[DashboardAPI] GET /level-summary
+2026-07-09T03:53:11.255Z - GET /api/dashboard/level-summary
+[DashboardAPI] GET /level-summary
+2026-07-09T03:53:11.303Z - GET /api/public/programs
+2026-07-09T03:53:11.304Z - GET /api/dashboard/program-summary-all
+2026-07-09T03:53:11.304Z - GET /api/activity-logs
+2026-07-09T03:53:11.305Z - GET /api/activity-logs
+2026-07-09T03:53:11.306Z - GET /api/dashboard/program-summary-counselor
+2026-07-09T03:53:11.404Z - GET /api/dashboard/program-summary/14
+Generating automated EOD Report...
+Failed to send automated EOD report: Error: Email system is not configured.
+    at sendEmail (/Users/prabin/Desktop/leads/deployment-ready/backend/index.js:94:27)
+    at async /Users/prabin/Desktop/leads/deployment-ready/backend/index.js:5351:5
+    at async Timeout._onTimeout (/Users/prabin/Desktop/leads/deployment-ready/backend/node_modules/node-cron/dist/scheduler/runner.cjs:115:44)
+[2026-07-10T12:16:11.959Z] [PID: 29779] [32m[NODE-CRON][32m [33m[WARN][0m missed execution at Fri Jul 10 2026 18:00:00 GMT+0545 (Nepal Time)! Possible blocking IO or high CPU user at the same process used by node-cron.
+[2026-07-11T12:24:45.511Z] [PID: 29779] [32m[NODE-CRON][32m [33m[WARN][0m missed execution at Sat Jul 11 2026 18:00:00 GMT+0545 (Nepal Time)! Possible blocking IO or high CPU user at the same process used by node-cron.
+[2026-07-12T12:16:12.970Z] [PID: 29779] [32m[NODE-CRON][32m [33m[WARN][0m missed execution at Sun Jul 12 2026 18:00:00 GMT+0545 (Nepal Time)! Possible blocking IO or high CPU user at the same process used by node-cron.
+Generating automated EOD Report...
+Failed to send automated EOD report: Error: Email system is not configured.
+    at sendEmail (/Users/prabin/Desktop/leads/deployment-ready/backend/index.js:94:27)
+    at async /Users/prabin/Desktop/leads/deployment-ready/backend/index.js:5351:5
+    at async Timeout._onTimeout (/Users/prabin/Desktop/leads/deployment-ready/backend/node_modules/node-cron/dist/scheduler/runner.cjs:115:44)
+Generating automated EOD Report...
+Failed to send automated EOD report: Error: Email system is not configured.
+    at sendEmail (/Users/prabin/Desktop/leads/deployment-ready/backend/index.js:94:27)
+    at async /Users/prabin/Desktop/leads/deployment-ready/backend/index.js:5351:5
+    at async Timeout._onTimeout (/Users/prabin/Desktop/leads/deployment-ready/backend/node_modules/node-cron/dist/scheduler/runner.cjs:115:44)
+Generating automated EOD Report...
+Failed to send automated EOD report: Error: Email system is not configured.
+    at sendEmail (/Users/prabin/Desktop/leads/deployment-ready/backend/index.js:94:27)
+    at async /Users/prabin/Desktop/leads/deployment-ready/backend/index.js:5351:5
+    at async Timeout._onTimeout (/Users/prabin/Desktop/leads/deployment-ready/backend/node_modules/node-cron/dist/scheduler/runner.cjs:115:44)
+Generating automated EOD Report...
+Failed to send automated EOD report: Error: Email system is not configured.
+    at sendEmail (/Users/prabin/Desktop/leads/deployment-ready/backend/index.js:94:27)
+    at async /Users/prabin/Desktop/leads/deployment-ready/backend/index.js:5351:5
+    at async Timeout._onTimeout (/Users/prabin/Desktop/leads/deployment-ready/backend/node_modules/node-cron/dist/scheduler/runner.cjs:115:44)
+[2026-07-17T12:18:32.386Z] [PID: 29779] [32m[NODE-CRON][32m [33m[WARN][0m missed execution at Fri Jul 17 2026 18:00:00 GMT+0545 (Nepal Time)! Possible blocking IO or high CPU user at the same process used by node-cron.
+[2026-07-18T12:18:32.890Z] [PID: 29779] [32m[NODE-CRON][32m [33m[WARN][0m missed execution at Sat Jul 18 2026 18:00:00 GMT+0545 (Nepal Time)! Possible blocking IO or high CPU user at the same process used by node-cron.
+[2026-07-19T12:33:30.748Z] [PID: 29779] [32m[NODE-CRON][32m [33m[WARN][0m missed execution at Sun Jul 19 2026 18:00:00 GMT+0545 (Nepal Time)! Possible blocking IO or high CPU user at the same process used by node-cron.

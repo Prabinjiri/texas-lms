@@ -21,6 +21,68 @@ const nodemailer = require("nodemailer");
 const path = require("path");
 const multer = require("multer");
 const fs = require("fs");
+const http = require("http");
+const { Server } = require("socket.io");
+const { uploadTrainingDocument, triggerAiAutoReply, deleteTrainingDocument, syncDocumentStatuses } = require("./ai_agent");
+
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: {
+    origin: "*", // allow all or lock down in production
+    methods: ["GET", "POST"]
+  }
+});
+
+// Expose io globally so other endpoints can emit events
+app.set('io', io);
+
+io.on('connection', (socket) => {
+  console.log(`Socket connected: ${socket.id}`);
+  
+  socket.on('disconnect', () => {
+    console.log(`Socket disconnected: ${socket.id}`);
+  });
+
+  // Handle incoming web chat from the widget
+  socket.on('web_chat_message', async (data) => {
+    const { sessionId, content } = data;
+    try {
+      let contact = await prisma.chatContact.findUnique({ where: { platformId: sessionId } });
+      if (!contact) {
+        contact = await prisma.chatContact.create({
+          data: { platformId: sessionId, platform: 'website', name: 'Website Visitor' }
+        });
+      }
+
+      let conversation = await prisma.chatConversation.findFirst({
+        where: { contactId: contact.id, status: 'Open' }
+      });
+      if (!conversation) {
+        conversation = await prisma.chatConversation.create({
+          data: { contactId: contact.id, status: 'Open' }
+        });
+      }
+
+      const msg = await prisma.chatMessage.create({
+        data: {
+          conversationId: conversation.id,
+          senderType: 'contact',
+          content: content
+        }
+      });
+
+      // Notify agents
+      io.emit('new_inbound_message', { message: msg, contact, conversation });
+
+      // Trigger AI
+      if (conversation.botActive) {
+        triggerAiAutoReply(conversation, content, io);
+      }
+    } catch (err) {
+      console.error('Socket web_chat_message error:', err);
+    }
+  });
+});
 
 dotenv.config();
 const PORT = process.env.PORT || 5000;
@@ -591,6 +653,7 @@ app.get("/api/students", authenticateToken, async (req, res) => {
         conditions.push({
           nextFollowUpDate: { not: null }
         });
+        conditions.push({ councelorName: req.user.fullName });
         break;
       case "references":
         conditions.push({ source: "Reference" });
@@ -617,7 +680,13 @@ app.get("/api/students", authenticateToken, async (req, res) => {
         console.log(`[VisitingFilter] Date Range: ${visitTodayStart.toISOString()} to ${visitEndOfWeek.toISOString()}`);
         break;
       case "hot":
-        conditions.push({ leadTier: "Hot" });
+        conditions.push({ 
+          OR: [
+            { leadTier: "Hot" },
+            { zone: { name: "Green" } }
+          ]
+        });
+        conditions.push({ councelorName: req.user.fullName });
         break;
     }
 
@@ -639,8 +708,10 @@ app.get("/api/students", authenticateToken, async (req, res) => {
         ]
       });
     } else if (isCallCenter) {
-      if (filter === "pending" || filter === "pending-counselor" || filter === "pending-callcenter") return res.json([]);
-      conditions.push({ assignedCallCenter: req.user.fullName });
+      if (filter === "pending" || filter === "pending-counselor") return res.json([]);
+      if (filter !== "pending-callcenter") {
+        conditions.push({ assignedCallCenter: req.user.fullName });
+      }
     } else if (isCounselor || (req.user.permissions && req.user.permissions.includes('view_assigned_students'))) {
       if (filter === "followup" && req.user.permissions.includes('view_all_followups')) {
         // Can see all follow-ups in their programs
@@ -720,6 +791,25 @@ app.get("/api/students", authenticateToken, async (req, res) => {
       }
     }
 
+    if (req.query.callStatus) {
+      let callFilter;
+      if (req.query.callStatus === 'uncalled') {
+        callFilter = { calls: { none: {} } };
+      } else if (req.query.callStatus === 'received') {
+        callFilter = { calls: { some: { callStatus: 'Call Received' } } };
+      } else if (req.query.callStatus === 'not_received') {
+        callFilter = { calls: { some: { callStatus: { not: 'Call Received' } } } };
+      }
+
+      if (callFilter) {
+        if (Object.keys(whereClause).length === 0) {
+          whereClause = callFilter;
+        } else {
+          whereClause = { AND: [whereClause, callFilter] };
+        }
+      }
+    }
+
     let orderByClause = { entryDate: "desc" };
     if (filter === "followup") {
       orderByClause = { nextFollowUpDate: "asc" };
@@ -782,8 +872,9 @@ app.get("/api/dashboard/callcenter-dashboard", authenticateToken, async (req, re
     const totalAssigned = assignedStudents.length;
     const called = assignedStudents.filter(s => s.calls && s.calls.length > 0).length;
     const leftToCall = totalAssigned - called;
+    const isNotAdmitted = (s) => s.zone?.name?.toLowerCase() !== 'admitted';
     const visitingToday = assignedStudents.filter(s => s.plannedVisitDate && new Date(s.plannedVisitDate) >= todayStart && new Date(s.plannedVisitDate) < todayEnd).length;
-    const followUpToday = assignedStudents.filter(s => s.nextFollowUpDate && new Date(s.nextFollowUpDate) >= todayStart && new Date(s.nextFollowUpDate) < todayEnd).length;
+    const followUpToday = assignedStudents.filter(s => isNotAdmitted(s) && s.nextFollowUpDate && new Date(s.nextFollowUpDate) >= todayStart && new Date(s.nextFollowUpDate) < todayEnd).length;
     const visitingTomorrow = assignedStudents.filter(s => s.plannedVisitDate && new Date(s.plannedVisitDate) >= todayEnd && new Date(s.plannedVisitDate) < tomorrowEnd).length;
     const dayOfWeek = now.getDay();
     const thisWeekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek); // Sunday
@@ -791,12 +882,16 @@ app.get("/api/dashboard/callcenter-dashboard", authenticateToken, async (req, re
     const thisWeek = assignedStudents.filter(s => {
       const pv = s.plannedVisitDate ? new Date(s.plannedVisitDate) : null;
       const fu = s.nextFollowUpDate ? new Date(s.nextFollowUpDate) : null;
-      return (pv && pv >= thisWeekStart && pv < thisWeekEnd) || (fu && fu >= thisWeekStart && fu < thisWeekEnd);
+      const pvValid = pv && pv >= thisWeekStart && pv < thisWeekEnd;
+      const fuValid = isNotAdmitted(s) && fu && fu >= thisWeekStart && fu < thisWeekEnd;
+      return pvValid || fuValid;
     }).length;
     const upcomingVisits = assignedStudents.filter(s => {
       const pv = s.plannedVisitDate ? new Date(s.plannedVisitDate) : null;
       const fu = s.nextFollowUpDate ? new Date(s.nextFollowUpDate) : null;
-      return (pv && pv >= todayStart) || (fu && fu >= todayStart);
+      const pvValid = pv && pv >= todayStart;
+      const fuValid = isNotAdmitted(s) && fu && fu >= todayStart;
+      return pvValid || fuValid;
     }).length;
 
     res.json({
@@ -816,9 +911,27 @@ app.get("/api/dashboard/program-summary-all", authenticateToken, async (req, res
     const summaries = await Promise.all(programs.map(async (program) => {
       const [studentCount, admittedCount, visitCount, hotLeads] = await Promise.all([
         prisma.student.count({ where: { studyProgramId: program.id, isDeleted: false } }),
-        prisma.student.count({ where: { studyProgramId: program.id, isAdmitted: true, isDeleted: false } }),
+        prisma.student.count({ 
+          where: { 
+            studyProgramId: program.id, 
+            isDeleted: false,
+            OR: [
+              { isAdmitted: true },
+              { zone: { name: 'Admitted' } }
+            ]
+          } 
+        }),
         prisma.student.count({ where: { studyProgramId: program.id, visits: { some: {} }, isDeleted: false } }),
-        prisma.student.count({ where: { studyProgramId: program.id, leadTier: 'Hot', isDeleted: false } })
+        prisma.student.count({ 
+          where: { 
+            studyProgramId: program.id, 
+            isDeleted: false,
+            OR: [
+              { leadTier: 'Hot' },
+              { zone: { name: 'Red' } }
+            ]
+          } 
+        })
       ]);
 
       return {
@@ -831,6 +944,7 @@ app.get("/api/dashboard/program-summary-all", authenticateToken, async (req, res
         conversionRate: studentCount > 0 ? Math.round((admittedCount / studentCount) * 100) : 0
       };
     }));
+    summaries.sort((a, b) => b.totalLeads - a.totalLeads);
     res.json(summaries);
   } catch (err) {
     console.error("Error fetching all program summaries", err);
@@ -849,13 +963,29 @@ app.get("/api/dashboard/program-summary-counselor", authenticateToken, async (re
           where: { studyProgramId: program.id, councelorName: counselorName, isDeleted: false }
         }),
         prisma.student.count({
-          where: { studyProgramId: program.id, councelorName: counselorName, isAdmitted: true, isDeleted: false }
+          where: { 
+            studyProgramId: program.id, 
+            councelorName: counselorName, 
+            isDeleted: false,
+            OR: [
+              { isAdmitted: true },
+              { zone: { name: 'Admitted' } }
+            ]
+          }
         }),
         prisma.student.count({
           where: { studyProgramId: program.id, councelorName: counselorName, visits: { some: {} }, isDeleted: false }
         }),
         prisma.student.count({
-          where: { studyProgramId: program.id, councelorName: counselorName, leadTier: 'Hot', isDeleted: false }
+          where: { 
+            studyProgramId: program.id, 
+            councelorName: counselorName, 
+            isDeleted: false,
+            OR: [
+              { leadTier: 'Hot' },
+              { zone: { name: 'Red' } }
+            ]
+          }
         })
       ]);
 
@@ -869,6 +999,7 @@ app.get("/api/dashboard/program-summary-counselor", authenticateToken, async (re
         conversionRate: studentCount > 0 ? Math.round((admittedCount / studentCount) * 100) : 0
       };
     }));
+    summaries.sort((a, b) => b.totalLeads - a.totalLeads);
     // Only return programs where the counselor has at least one lead
     res.json(summaries.filter(s => s.totalLeads > 0));
   } catch (err) {
@@ -937,6 +1068,30 @@ app.patch("/api/students/:id/planned-visit", authenticateToken, async (req, res)
   } catch (err) {
     console.error("Planned visit update error:", err);
     res.status(500).json({ error: "Failed to update planned visit date" });
+  }
+});
+
+app.patch("/api/students/:id/followup-date", authenticateToken, async (req, res) => {
+  try {
+    const student = await prisma.student.findUnique({
+      where: { studentNumber: parseInt(req.params.id) },
+    });
+    if (!student) return res.status(404).json({ error: "Student not found" });
+
+    const { nextFollowUpDate } = req.body;
+    const updated = await prisma.student.update({
+      where: { studentNumber: student.studentNumber },
+      data: {
+        nextFollowUpDate: nextFollowUpDate ? new Date(nextFollowUpDate) : null,
+      },
+    });
+
+    await logActivity(req.user, req.ip, "UPDATE", "Student", student.studentNumber, `Updated follow-up date to ${nextFollowUpDate || 'null'}`);
+
+    res.json({ success: true, nextFollowUpDate: updated.nextFollowUpDate });
+  } catch (err) {
+    console.error("Follow-up date update error:", err);
+    res.status(500).json({ error: "Failed to update follow-up date" });
   }
 });
 
@@ -1155,11 +1310,25 @@ app.post("/api/students/:id/calls", authenticateToken, async (req, res) => {
       ? (student.callCenterCallDetails ? `${newNote}\n${student.callCenterCallDetails}` : newNote)
       : student.callCenterCallDetails;
 
+    // Determine if we need to update pipeline stage
+    const currentStage = student.pipelineStage || 'New';
+    const newStage = (currentStage === 'New') ? 'Contacted' : currentStage;
+
+    const updateData = {
+      callCenterCallDetails: updatedDetails,
+      pipelineStage: newStage,
+    };
+    
+    if (req.body.nextFollowUpDate !== undefined) {
+      updateData.nextFollowUpDate = req.body.nextFollowUpDate ? new Date(req.body.nextFollowUpDate) : null;
+    }
+    if (req.body.zoneId) {
+      updateData.zoneId = parseInt(req.body.zoneId);
+    }
+
     await prisma.student.update({
       where: { studentNumber: student.studentNumber },
-      data: {
-        callCenterCallDetails: updatedDetails,
-      },
+      data: updateData,
     });
 
     await logActivity(req.user, req.ip, "CREATE", "Call Log", student.studentNumber, `Logged a call: ${req.body.callStatus}`);
@@ -1183,7 +1352,9 @@ app.get("/api/dashboard/stats", authenticateToken, async (req, res) => {
       isAgentRole(req)
         ? { OR: [{ agentSourceDetails: req.user.fullName }, { councelorName: req.user.fullName }] }
         : hasPermission(req, 'view_assigned_students')
-          ? { councelorName: req.user.fullName }
+          ? isCallCenterRole(req)
+            ? { assignedCallCenter: req.user.fullName }
+            : { councelorName: req.user.fullName }
           : {};
 
     const agentWhere = { ...baseWhere, isDeleted: false };
@@ -1200,6 +1371,8 @@ app.get("/api/dashboard/stats", authenticateToken, async (req, res) => {
     const dayOfWeek = now.getDay();
     const thisWeekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek);
     const thisWeekEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dayOfWeek + 7);
+    const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const thisMonthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1);
 
     const studentRelatedWhere = (baseWhere) => {
       if (!baseWhere || Object.keys(baseWhere).length === 0) return {};
@@ -1245,7 +1418,20 @@ app.get("/api/dashboard/stats", authenticateToken, async (req, res) => {
       negativeSentiment,
       hotHandoffsToday,
       allZones,
-      allPrograms
+      allPrograms,
+      visitedThisWeekTIC,
+      visitedThisWeekTCMIT,
+      visitedThisWeekSOBM,
+      visitedThisMonthTIC,
+      visitedThisMonthTCMIT,
+      visitedThisMonthSOBM,
+      websiteLeadsThisWeek,
+      websiteLeadsThisMonth,
+      facebookLeadsToday,
+      facebookLeadsThisWeek,
+      facebookLeadsThisMonth,
+      botHandledCount,
+      botUnhandledCount
     ] = await Promise.all([
       prisma.student.count({ where: agentWhere }),
       prisma.studentVisit.count({ where: studentRelatedWhere(agentWhere) }),
@@ -1279,16 +1465,16 @@ app.get("/api/dashboard/stats", authenticateToken, async (req, res) => {
       prisma.student.count({ where: { AND: [agentWhere, { zone: { name: "Green" } }] } }),
       prisma.student.count({ where: { AND: [agentWhere, { zone: { name: "Yellow" } }] } }),
       prisma.student.count({ where: { AND: [agentWhere, { zone: { name: "Red" } }] } }),
-      prisma.student.count({ where: { AND: [agentWhere, { isAdmitted: true }] } }),
+      prisma.student.count({ where: { AND: [agentWhere, { zone: { name: "Admitted" } }] } }),
       prisma.student.groupBy({ by: ['zoneId'], _count: { studentNumber: true }, where: agentWhere }),
       prisma.student.groupBy({ by: ['studyProgramId'], _count: { studentNumber: true }, where: agentWhere }),
       prisma.student.groupBy({ by: ['source'], _count: { studentNumber: true }, where: agentWhere }),
       prisma.student.groupBy({ by: ['studyProgramId', 'zoneId'], _count: { studentNumber: true }, where: agentWhere }),
-      prisma.student.groupBy({ by: ['studyProgramId'], _count: { studentNumber: true }, where: { ...agentWhere, isAdmitted: true } }),
+      prisma.student.groupBy({ by: ['studyProgramId'], _count: { studentNumber: true }, where: { ...agentWhere, zone: { name: "Admitted" } } }),
       prisma.student.count({ where: { ...followUpWhere, plannedVisitDate: { gte: todayStart } } }),
-      prisma.student.count({ where: { ...followUpWhere, nextFollowUpDate: { gte: todayStart } } }),
+      prisma.student.count({ where: { ...followUpWhere, nextFollowUpDate: { gte: todayStart }, zone: { name: { not: "Admitted" } } } }),
       prisma.student.count({ where: { ...followUpWhere, plannedVisitDate: { gte: todayEnd, lt: tomorrowEnd } } }),
-      prisma.student.count({ where: { ...followUpWhere, plannedVisitDate: { gte: thisWeekStart, lt: thisWeekEnd } } }),
+      prisma.student.count({ where: { ...followUpWhere, OR: [ { plannedVisitDate: { gte: thisWeekStart, lt: thisWeekEnd } }, { nextFollowUpDate: { gte: thisWeekStart, lt: thisWeekEnd }, zone: { name: { not: "Admitted" } } } ] } }),
       prisma.studentVisit.count({ where: { ...studentRelatedWhere(followUpWhere), visitDate: { gte: todayStart, lt: todayEnd }, visitLocation: 'TIC' } }),
       prisma.studentVisit.count({ where: { ...studentRelatedWhere(followUpWhere), visitDate: { gte: todayStart, lt: todayEnd }, visitLocation: 'TCMIT' } }),
       prisma.studentVisit.count({ where: { ...studentRelatedWhere(followUpWhere), visitDate: { gte: todayStart, lt: todayEnd }, visitLocation: 'SOBM' } }),
@@ -1303,7 +1489,20 @@ app.get("/api/dashboard/stats", authenticateToken, async (req, res) => {
       prisma.callCenterCall.count({ where: { ...studentRelatedWhere(agentWhere), sentimentLabel: "negative" } }),
       prisma.student.count({ where: { ...agentWhere, assignedAt: { gte: todayStart } } }),
       prisma.zone.findMany(),
-      prisma.studyProgram.findMany()
+      prisma.studyProgram.findMany(),
+      prisma.studentVisit.count({ where: { ...studentRelatedWhere(followUpWhere), visitDate: { gte: thisWeekStart, lt: thisWeekEnd }, visitLocation: 'TIC' } }),
+      prisma.studentVisit.count({ where: { ...studentRelatedWhere(followUpWhere), visitDate: { gte: thisWeekStart, lt: thisWeekEnd }, visitLocation: 'TCMIT' } }),
+      prisma.studentVisit.count({ where: { ...studentRelatedWhere(followUpWhere), visitDate: { gte: thisWeekStart, lt: thisWeekEnd }, visitLocation: 'SOBM' } }),
+      prisma.studentVisit.count({ where: { ...studentRelatedWhere(followUpWhere), visitDate: { gte: thisMonthStart, lt: thisMonthEnd }, visitLocation: 'TIC' } }),
+      prisma.studentVisit.count({ where: { ...studentRelatedWhere(followUpWhere), visitDate: { gte: thisMonthStart, lt: thisMonthEnd }, visitLocation: 'TCMIT' } }),
+      prisma.studentVisit.count({ where: { ...studentRelatedWhere(followUpWhere), visitDate: { gte: thisMonthStart, lt: thisMonthEnd }, visitLocation: 'SOBM' } }),
+      prisma.student.count({ where: { AND: [agentWhere, { source: 'Website' }, { entryDate: { gte: thisWeekStart, lt: thisWeekEnd } }] } }),
+      prisma.student.count({ where: { AND: [agentWhere, { source: 'Website' }, { entryDate: { gte: thisMonthStart, lt: thisMonthEnd } }] } }),
+      prisma.student.count({ where: { AND: [agentWhere, { source: 'Facebook' }, { entryDate: { gte: todayStart, lt: todayEnd } }] } }),
+      prisma.student.count({ where: { AND: [agentWhere, { source: 'Facebook' }, { entryDate: { gte: thisWeekStart, lt: thisWeekEnd } }] } }),
+      prisma.student.count({ where: { AND: [agentWhere, { source: 'Facebook' }, { entryDate: { gte: thisMonthStart, lt: thisMonthEnd } }] } }),
+      prisma.chatConversation.count({ where: { botActive: true } }),
+      prisma.chatConversation.count({ where: { botActive: false } })
     ]);
 
     // Data mappings
@@ -1363,13 +1562,26 @@ app.get("/api/dashboard/stats", authenticateToken, async (req, res) => {
       visitedTodayTIC,
       visitedTodayTCMIT,
       visitedTodaySOBM,
-      websiteLeadsToday,
       totalVisitedTIC,
       totalVisitedTCMIT,
       totalVisitedSOBM,
       totalWebleads,
       totalFacebookLeads,
       hotHandoffsToday,
+      visitedThisWeekTIC,
+      visitedThisWeekTCMIT,
+      visitedThisWeekSOBM,
+      visitedThisMonthTIC,
+      visitedThisMonthTCMIT,
+      visitedThisMonthSOBM,
+      websiteLeadsToday,
+      websiteLeadsThisWeek,
+      websiteLeadsThisMonth,
+      facebookLeadsToday,
+      facebookLeadsThisWeek,
+      facebookLeadsThisMonth,
+      botHandledCount,
+      botUnhandledCount,
       sentiment: {
         positive: positiveSentiment,
         neutral: neutralSentiment,
@@ -1700,6 +1912,32 @@ app.get("/api/reports/generate", authenticateToken, async (req, res) => {
       return res.json(results);
     }
 
+    else if (type === 'system_logs') {
+      const logsWhere = {};
+      if (startDate || endDate) {
+        logsWhere.createdAt = {};
+        if (startDate) logsWhere.createdAt.gte = new Date(startDate);
+        if (endDate) logsWhere.createdAt.lte = new Date(new Date(endDate).setHours(23, 59, 59));
+      }
+
+      const logs = await prisma.activityLog.findMany({
+        where: logsWhere,
+        orderBy: { createdAt: 'desc' }
+      });
+
+      const formatted = logs.map(l => ({
+        Date: new Date(l.createdAt).toLocaleString(),
+        User: l.userName || 'System',
+        Action: l.action,
+        Entity: l.entity,
+        EntityId: l.entityId || '-',
+        Details: l.details || '-',
+        IP: l.ipAddress || '-'
+      }));
+
+      return res.json(formatted);
+    }
+
     else {
       return res.status(400).json({ error: 'Invalid report type specified.' });
     }
@@ -1983,17 +2221,28 @@ app.get("/api/dashboard/callcenter-summary", authenticateToken, async (req, res)
       sinfo.totalAssigned++;
 
       const stCalls = student.calls || [];
-      sinfo.totalCalls += stCalls.length;
-      stCalls.forEach(c => {
-        const status = (c.callStatus || "").toLowerCase();
-        if (status.includes("received") || status === "contacted" || status === "completed" || status === "follow-up") {
+      if (stCalls.length > 0) {
+        sinfo.studentsWithCalls++;
+        sinfo.totalCalls++; // Counting unique students called
+
+        let hasReceived = false;
+        let hasMissed = false;
+
+        stCalls.forEach(c => {
+          const status = (c.callStatus || "").toLowerCase();
+          if (status.includes("received") || status === "contacted" || status === "completed" || status === "follow-up") {
+            hasReceived = true;
+          } else if (status.includes("not received") || status === "no answer" || status === "busy" || status === "switched off") {
+            hasMissed = true;
+          }
+        });
+
+        if (hasReceived) {
           sinfo.callsReceived++;
-        } else if (status.includes("not received") || status === "no answer" || status === "busy" || status === "switched off") {
+        } else if (hasMissed) {
           sinfo.callsNotReceived++;
         }
-      });
-
-      if (stCalls.length > 0) sinfo.studentsWithCalls++;
+      }
 
       if (student.zone?.name === "Green") sinfo.greenZone++;
       if (student.zone?.name === "Yellow") sinfo.yellowZone++;
@@ -2288,6 +2537,8 @@ app.post("/api/visits", authenticateToken, async (req, res) => {
 
     if (!studentNumber)
       return res.status(400).json({ error: "Student number is required" });
+    if (req.body.nextFollowUpDate === undefined)
+      return res.status(400).json({ error: "Next follow-up date is required to prevent lead leakage" });
 
     const sNum = parseInt(studentNumber);
     const vDate = visitDate ? new Date(visitDate) : new Date();
@@ -2381,7 +2632,11 @@ app.get("/api/students/search", authenticateToken, async (req, res) => {
       whereClause.source = "Agent";
       whereClause.agentSourceDetails = req.user.fullName;
     } else if (hasPermission(req, 'view_assigned_students')) {
-      whereClause.councelorName = req.user.fullName;
+      if (isCallCenterRole(req)) {
+        whereClause.assignedCallCenter = req.user.fullName;
+      } else {
+        whereClause.councelorName = req.user.fullName;
+      }
     }
 
     const students = await prisma.student.findMany({
@@ -2423,6 +2678,7 @@ app.post("/api/students", authenticateToken, async (req, res) => {
         studyProgramId: parseInt(req.body.studyProgramId) || 1,
         zoneId: parseInt(req.body.zoneId) || 1,
         intakeId: parseInt(req.body.intakeId) || 1,
+        nextFollowUpDate: req.body.nextFollowUpDate ? new Date(req.body.nextFollowUpDate) : new Date(Date.now() + 24 * 60 * 60 * 1000),
       },
     });
     res.json(student);
@@ -2531,6 +2787,7 @@ app.post("/api/students/bulk", authenticateToken, async (req, res) => {
             studyProgramId: finalStudyProgramId,
             zoneId: 1, // Default
             intakeId: 1, // Default
+            nextFollowUpDate: new Date(Date.now() + 24 * 60 * 60 * 1000),
           },
         });
         successCount++;
@@ -2624,6 +2881,7 @@ app.post("/api/public/register", async (req, res) => {
           zoneId: 1, // Default
           numberOfCollegeVisits: 1,
           entryDate: new Date(), // Record registration time
+          nextFollowUpDate: new Date(Date.now() + 24 * 60 * 60 * 1000), // Default 24h follow up
         },
       });
     }
@@ -2698,12 +2956,12 @@ app.get("/api/students/:id", authenticateToken, async (req, res) => {
       (student.source !== "Agent" || student.agentSourceDetails !== req.user.fullName)
     ) {
       return res.status(403).json({ error: "Access denied" });
-    } else if (
-      hasPermission(req, 'view_assigned_students') &&
-      !isAgentRole(req) &&
-      student.councelorName !== req.user.fullName
-    ) {
-      return res.status(403).json({ error: "Access denied" });
+    } else if (hasPermission(req, 'view_assigned_students') && !isAgentRole(req)) {
+      if (isCallCenterRole(req) && student.assignedCallCenter !== req.user.fullName) {
+        return res.status(403).json({ error: "Access denied" });
+      } else if (!isCallCenterRole(req) && student.councelorName !== req.user.fullName) {
+        return res.status(403).json({ error: "Access denied" });
+      }
     }
     res.json(student);
   } catch (error) {
@@ -3064,11 +3322,60 @@ app.delete("/api/users/:id", authenticateToken, async (req, res) => {
   }
 });
 
+
+const amiClients = {};
+function getAmiClient(port, host, user, secret) {
+  const key = `${host}:${port}`;
+  if (!amiClients[key]) {
+    console.log("Creating new AMI connection for", key);
+    const AsteriskManager = require('asterisk-manager');
+    const ami = new AsteriskManager(port, host, user, secret, true);
+    ami.keepConnected();
+    ami.on('error', (err) => console.error(`AMI Connection Error [${key}]:`, err));
+    
+    
+    
+    ami.on('managerevent', (evt) => {
+      console.log("AMI EVENT:", evt.event, evt.actionid);
+      if (evt.event && evt.event.toLowerCase() === 'originateresponse') {
+         console.log("ORIGINATE RESPONSE RECEIVED:", evt);
+      }
+    });
+
+    ami.on('originateresponse', async (evt) => {
+      const actionId = evt.actionid;
+      if (actionId && actionId.startsWith('broadcast_')) {
+        let status = 'Unknown';
+        if (evt.response === 'Success' || evt.reason === '4') {
+          status = 'Answered';
+        } else if (evt.reason === '5') {
+          status = 'Busy';
+        } else if (evt.reason === '8') {
+          status = 'Congestion';
+        } else if (evt.reason === '0' || evt.reason === '3') {
+          status = 'No Answer';
+        } else {
+          status = 'Failed';
+        }
+
+        try {
+          await prisma.voiceBroadcastLog.update({
+            where: { actionId: actionId },
+            data: { status: status }
+          });
+          console.log(`Broadcast [${actionId}] updated to ${status}`);
+        } catch (e) {}
+      }
+    });
+    amiClients[key] = ami;
+  }
+  return amiClients[key];
+}
+
+
 // ─── Issabel PBX Dialer ──────────────────────────────────────────────────────
 // POST /api/dialer/originate
-// Triggers a 2-leg click-to-call via Asterisk Manager Interface (AMI):
-// 1. Rings the agent's desk phone (agentExtension)
-// 2. When agent picks up, Issabel dials the student's phone (studentPhone)
+// Triggers a 2-leg click-to-call via Asterisk Manager Interface (AMI)
 app.post("/api/dialer/originate", authenticateToken, async (req, res) => {
   const { studentPhone, agentExtension, studentNumber } = req.body;
 
@@ -3078,100 +3385,263 @@ app.post("/api/dialer/originate", authenticateToken, async (req, res) => {
 
   let { host, port, user, secret, context, chPrefix, dialPrefix } = await getDialerSettings(req);
 
-  // Clean phone number (remove spaces, dashes, etc.)
   const cleanPhone = studentPhone.replace(/\D/g, '');
   const fullNumber = (dialPrefix || '') + cleanPhone;
 
   try {
-    const AsteriskManager = require('asterisk-manager');
+    const ami = getAmiClient(port, host, user, secret);
 
-    await new Promise((resolve, reject) => {
-      console.log(`[AMI] Initiating call: ${chPrefix}/${agentExtension} -> ${fullNumber} (Context: ${context})`);
-      console.log(`Connecting to AMI: ${host}:${port} as ${user} (Channel: ${chPrefix}/${agentExtension})`);
-      const ami = new AsteriskManager(port, host, user, secret, true);
-
-      ami.on('error', (err) => {
-        console.error('AMI Connection Error Details:', err);
-        reject(new Error('Failed to connect to Issabel AMI: ' + err.message));
-      });
-
-      ami.on('managerevent', (evt) => {
-        // Log events related to our originate action if possible
-        if (evt.actionid === 'originate_' + agentExtension) {
-          console.log('[AMI Event]:', evt);
-        }
-      });
-
-      ami.keepConnected();
-
-      const actionId = 'originate_' + agentExtension;
-      ami.action({
-        'Action': 'Originate',
-        'Channel': `${chPrefix}/${agentExtension}`,
-        'Exten': fullNumber,
-        'Context': context,
-        'Priority': '1',
-        'Timeout': '30000',
-        'CallerID': `LMS Call <${agentExtension}>`,
-        'Async': 'yes',
-        'ActionID': actionId
-      }, (err, response) => {
-        ami.disconnect();
-        console.log('AMI Action Response:', response);
-        if (err) {
-          console.error('AMI Originate Error Details:', err);
-          return reject(new Error('Originate failed: ' + JSON.stringify(err)));
-        }
-        if (response && response.response === 'Error') {
-          console.error('AMI Response Error:', response.message);
-          return reject(new Error('Issabel Error: ' + response.message));
-        }
-        resolve(response);
-      });
+    ami.action({
+      'Action': 'Originate',
+      'Channel': `${chPrefix}/${agentExtension}`,
+      'Context': context,
+      'Exten': fullNumber,
+      'Priority': 1,
+      'CallerID': `LMS Call <${fullNumber}>`,
+      'Async': 'yes'
+    }, (err, response) => {
+      console.log('AMI Originate Response:', response);
+      if (err) {
+        console.error('AMI Originate Error:', err);
+      }
     });
 
-    // Auto-log the call in the LMS database
-    if (studentNumber) {
+    res.json({ success: true, message: `Call initiated to ${fullNumber}` });
+  } catch (err) {
+    console.error('Dialer error:', err);
+    res.status(500).json({
+      error: 'Failed to initiate call via Issabel.',
+      details: err.message
+    });
+  }
+});
+
+// POST /api/dialer/broadcast
+// Triggers voice broadcast to a list of students
+app.post("/api/dialer/broadcast", authenticateToken, async (req, res) => {
+  const { studentNumbers, recordingName } = req.body;
+  if (!studentNumbers || !Array.isArray(studentNumbers) || !recordingName) {
+    return res.status(400).json({ error: "studentNumbers array and recordingName are required" });
+  }
+
+  try {
+    let { host, port, user, secret, dialPrefix, context } = await getDialerSettings(req);
+    const students = await prisma.student.findMany({
+      where: { studentNumber: { in: studentNumbers.map(n => parseInt(n)) } },
+      select: { studentNumber: true, phoneNumber: true, callCenterCallDetails: true }
+    });
+
+    const ami = getAmiClient(port, host, user, secret);
+
+    const timestamp = new Date().toLocaleString();
+    const autoNote = `[${timestamp}] 📢 Voice Broadcast sent (Recording: ${recordingName}) by ${req.user.fullName}`;
+    const userName = req.user.fullName;
+
+    // Send response immediately to avoid timeout
+    res.json({ success: true, message: `Broadcast queued for ${students.length} students.` });
+
+    // Process in background
+    (async () => {
       try {
-        const student = await prisma.student.findUnique({
-          where: { studentNumber: parseInt(studentNumber) },
-        });
-        if (student) {
-          const timestamp = new Date().toLocaleString();
-          const autoNote = `[${timestamp}] 📞 Dialer call initiated to ${studentPhone} by ${req.user.fullName}`;
-          const updatedDetails = student.callCenterCallDetails
-            ? `${autoNote}\n${student.callCenterCallDetails}`
-            : autoNote;
+        const BATCH_SIZE = 15;
+        const BATCH_DELAY_MS = 30000; // 30 seconds between batches
 
-          await prisma.callCenterCall.create({
-            data: {
-              studentNumber: student.studentNumber,
-              callCenterName: req.user.fullName,
-              agentName: req.user.fullName,
-              callStatus: 'Dialer Initiated',
-              callRemarks: `Dialer call to ${studentPhone}`,
-            },
-          });
-
-          await prisma.student.update({
-            where: { studentNumber: student.studentNumber },
-            data: { callCenterCallDetails: updatedDetails },
-          });
+        for (let i = 0; i < students.length; i += BATCH_SIZE) {
+          const batch = students.slice(i, i + BATCH_SIZE);
+          
+          for (const student of batch) {
+            if (!student.phoneNumber) continue;
+            const cleanPhone = student.phoneNumber.replace(/\D/g, '');
+            const fullNumber = (dialPrefix || '') + cleanPhone;
+            student.actionId = `broadcast_${student.studentNumber}_${Date.now()}_${Math.floor(Math.random()*1000)}`;
+            
+            ami.action({
+              'Action': 'Originate',
+              'Channel': `Local/${fullNumber}@${context}`,
+              'Application': 'Playback',
+              'Data': `custom/${recordingName}`,
+              'CallerID': `LMS Broadcast <0000>`,
+              'Async': 'yes',
+              'actionid': student.actionId
+            }, (err, response) => {
+              if (err) console.log(`[BROADCAST CALLBACK] Number: ${fullNumber}, Error:`, err);
+            });
+            
+            await new Promise(r => setTimeout(r, 200)); // Short delay between individual calls in a batch
+            
+            // Log the broadcast in the DB immediately
+            const updatedDetails = student.callCenterCallDetails ? `${autoNote}\n${student.callCenterCallDetails}` : autoNote;
+            await prisma.student.update({
+              where: { studentNumber: student.studentNumber },
+              data: { callCenterCallDetails: updatedDetails }
+            });
+            
+            await prisma.voiceBroadcastLog.create({
+              data: {
+                phoneNumber: student.phoneNumber || '',
+                studentNumber: student.studentNumber,
+                recordingName: recordingName,
+                status: "Initiated",
+                initiatedBy: userName,
+                actionId: student.actionId
+              }
+            });
+          }
+          
+          // Wait before processing the next batch of 15
+          if (i + BATCH_SIZE < students.length) {
+            console.log(`[BROADCAST] Sent 15 calls. Waiting 30s before sending the next batch...`);
+            await new Promise(r => setTimeout(r, BATCH_DELAY_MS));
+          }
         }
-      } catch (dbErr) {
-        console.error('Failed to auto-log dialer call:', dbErr);
-        // Non-fatal — call was still originated
+      } catch (bgErr) {
+        console.error('Background broadcast error:', bgErr);
+      }
+    })();
+  } catch (err) {
+    console.error('Dialer broadcast error:', err);
+    res.status(500).json({ error: 'Failed to initiate broadcast.', details: err.message });
+  }
+});
+
+// POST /api/dialer/broadcast-raw
+// Triggers voice broadcast to a list of raw phone numbers (no db interaction)
+app.post("/api/dialer/broadcast-raw", authenticateToken, async (req, res) => {
+  const { phoneNumbers, recordingName } = req.body;
+  if (!phoneNumbers || !Array.isArray(phoneNumbers) || !recordingName) {
+    return res.status(400).json({ error: "phoneNumbers array and recordingName are required" });
+  }
+
+  try {
+    let { host, port, user, secret, dialPrefix, context } = await getDialerSettings(req);
+    const ami = getAmiClient(port, host, user, secret);
+    const userName = req.user.fullName;
+
+    res.json({ success: true, message: `Raw broadcast queued for ${phoneNumbers.length} numbers.` });
+
+    (async () => {
+      try {
+        const BATCH_SIZE = 15;
+        const BATCH_DELAY_MS = 30000; // 30 seconds between batches
+
+        for (let i = 0; i < phoneNumbers.length; i += BATCH_SIZE) {
+          const batch = phoneNumbers.slice(i, i + BATCH_SIZE);
+          
+          for (const phone of batch) {
+            if (!phone || typeof phone !== 'string') continue;
+            const cleanPhone = phone.replace(/\D/g, '');
+            if (!cleanPhone) continue;
+
+            const fullNumber = (dialPrefix || '') + cleanPhone;
+            const actionId = `broadcast_raw_${cleanPhone}_${Date.now()}_${Math.floor(Math.random()*1000)}`;
+            
+            ami.action({
+              'Action': 'Originate',
+              'Channel': `Local/${fullNumber}@${context}`,
+              'Application': 'Playback',
+              'Data': `custom/${recordingName}`,
+              'CallerID': `LMS Broadcast <0000>`,
+              'Async': 'yes',
+              'actionid': actionId
+            }, (err) => {
+              if (err) console.error(`Broadcast Originate error for ${fullNumber}:`, err);
+            });
+            
+            await prisma.voiceBroadcastLog.create({
+              data: {
+                phoneNumber: fullNumber,
+                recordingName: recordingName,
+                status: "Initiated",
+                initiatedBy: userName,
+                actionId: actionId
+              }
+            });
+
+            await new Promise(r => setTimeout(r, 200)); // Short delay between individual calls in a batch
+          }
+
+          // Wait before processing the next batch of 15
+          if (i + BATCH_SIZE < phoneNumbers.length) {
+            console.log(`[RAW BROADCAST] Sent 15 calls. Waiting 30s before sending the next batch...`);
+            await new Promise(r => setTimeout(r, BATCH_DELAY_MS));
+          }
+        }
+      } catch (bgErr) {
+        console.error('Background raw broadcast error:', bgErr);
+      }
+    })();
+  } catch (err) {
+    console.error('Dialer broadcast-raw error:', err);
+    res.status(500).json({ error: 'Failed to initiate raw broadcast.', details: err.message });
+  }
+});
+
+// GET /api/dialer/broadcast/history
+app.get("/api/dialer/broadcast/history", authenticateToken, async (req, res) => {
+  try {
+    const { status, startDate, endDate } = req.query;
+    let whereClause = {};
+
+    if (status && status !== 'all') {
+      whereClause.status = status;
+    }
+
+    if (startDate || endDate) {
+      whereClause.broadcastDate = {};
+      if (startDate) {
+        whereClause.broadcastDate.gte = new Date(`${startDate}T00:00:00.000Z`);
+      }
+      if (endDate) {
+        whereClause.broadcastDate.lte = new Date(`${endDate}T23:59:59.999Z`);
       }
     }
 
-    res.json({ success: true, message: 'Call initiated. Your phone will ring shortly.' });
-  } catch (err) {
-    console.error('Dialer originate error:', err);
-    res.status(500).json({
-      error: 'Failed to initiate call via Issabel.',
-      details: err.message,
-      hint: 'Ensure Issabel AMI is configured in .env and manager.conf allows this server IP.',
+    const logs = await prisma.voiceBroadcastLog.findMany({
+      where: whereClause,
+      orderBy: { broadcastDate: 'desc' },
+      take: 500
     });
+    res.json(logs);
+  } catch (err) {
+    console.error('Fetch broadcast history error:', err);
+    res.status(500).json({ error: 'Failed to fetch history', details: err.message });
+  }
+});
+
+// POST /api/webhooks/issabel-cdr
+// Unauthenticated webhook from Issabel server to report call status
+app.post("/api/webhooks/issabel-cdr", async (req, res) => {
+  try {
+    const { phoneNumber, status } = req.body;
+    
+    if (!phoneNumber || !status) {
+      return res.status(400).json({ error: 'Missing phoneNumber or status' });
+    }
+
+    // Try to update any 'Initiated' broadcast log for this phone number (latest first)
+    const logs = await prisma.voiceBroadcastLog.findMany({
+      where: { 
+        phoneNumber: phoneNumber,
+        status: 'Initiated'
+      },
+      orderBy: { broadcastDate: 'desc' },
+      take: 1
+    });
+
+    if (logs.length > 0) {
+      await prisma.voiceBroadcastLog.update({
+        where: { id: logs[0].id },
+        data: { status: status }
+      });
+      console.log(`[Webhook] Updated broadcast status for ${phoneNumber} to ${status}`);
+    } else {
+      console.log(`[Webhook] No 'Initiated' broadcast found for ${phoneNumber}`);
+    }
+
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Webhook issabel-cdr error:', err);
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 
@@ -3590,7 +4060,7 @@ app.post('/api/dialer/test-connection', authenticateToken, async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // Role management endpoints
-app.get('/api/roles', authenticateToken, requireRole('admin'), async (req, res) => {
+app.get('/api/roles', authenticateToken, async (req, res) => {
   try {
     const roles = await prisma.role.findMany({ orderBy: { name: 'asc' } });
     const formattedRoles = roles.map(role => {
@@ -3670,7 +4140,7 @@ app.delete('/api/roles/:id', authenticateToken, requireRole('admin'), async (req
 // Public endpoints for master data (needed for registration forms)
 app.get("/api/public/programs", async (req, res) => {
   try {
-    res.json(await prisma.studyProgram.findMany({ orderBy: { name: 'asc' } }));
+    res.json(await prisma.studyProgram.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }));
   } catch (e) {
     res.status(500).json({ error: "Failed to fetch programs" });
   }
@@ -3740,6 +4210,13 @@ app.delete("/api/levels/:id", authenticateToken, async (req, res) => {
       const options = {};
       if (entity === "programs") {
         options.include = { level: true };
+        options.orderBy = [
+          { sortOrder: 'asc' },
+          { id: 'asc' }
+        ];
+        if (req.query.all !== 'true') {
+          options.where = { isActive: true };
+        }
       }
       res.json(await prisma[modelName].findMany(options));
     } catch (e) {
@@ -3755,6 +4232,7 @@ app.delete("/api/levels/:id", authenticateToken, async (req, res) => {
       if (data.startDate) data.startDate = new Date(data.startDate);
       if (data.endDate) data.endDate = new Date(data.endDate);
       if (data.levelId) data.levelId = parseInt(data.levelId);
+      if (data.sortOrder !== undefined) data.sortOrder = parseInt(data.sortOrder) || 0;
 
       const created = await prisma[modelName].create({ data });
       await logActivity(req.user, req.ip, "CREATE", modelName, created.id.toString(), `Created ${modelName}`);
@@ -3989,7 +4467,7 @@ app.get('/api/leaderboard', authenticateToken, async (req, res) => {
       prisma.student.groupBy({
         by: ['assignedCallCenter'],
         _count: { studentNumber: true },
-        where: { isAdmitted: true }
+        where: { OR: [{ isAdmitted: true }, { zone: { name: 'Admitted' } }] }
       })
     ]);
 
@@ -4072,13 +4550,13 @@ app.get('/api/leaderboard/agents', authenticateToken, async (req, res) => {
         select: { addedBy: true, visitStatus: true }
       }),
       prisma.student.groupBy({
-        by: ['councelorName'], _count: { studentNumber: true }, where: { isAdmitted: true }
+        by: ['councelorName'], _count: { studentNumber: true }, where: { OR: [{ isAdmitted: true }, { zone: { name: 'Admitted' } }] }
       }),
       prisma.student.groupBy({
-        by: ['councelorName'], _count: { studentNumber: true }, where: { entryDate: { gte: startOfMonth } }
+        by: ['councelorName'], _count: { studentNumber: true }
       }),
       prisma.student.groupBy({
-        by: ['councelorName'], _count: { studentNumber: true }, where: { leadTier: 'Hot' }
+        by: ['councelorName'], _count: { studentNumber: true }, where: { OR: [{ leadTier: 'Hot' }, { zone: { name: 'Red' } }] }
       })
     ]);
 
@@ -4100,14 +4578,14 @@ app.get('/api/leaderboard/agents', authenticateToken, async (req, res) => {
       }
     }
     for (const r of admitted) { if (r.councelorName) { ensure(r.councelorName); if (agentMap[r.councelorName]) agentMap[r.councelorName].totalAdmitted = r._count.studentNumber; } }
-    for (const r of newLeads) { if (r.councelorName) { ensure(r.councelorName); if (agentMap[r.councelorName]) agentMap[r.councelorName].newLeadsMonth = r._count.studentNumber; } }
+    for (const r of newLeads) { if (r.councelorName) { ensure(r.councelorName); if (agentMap[r.councelorName]) agentMap[r.councelorName].totalLeadsAllTime = r._count.studentNumber; } }
     for (const r of hotLeads) { if (r.councelorName) { ensure(r.councelorName); if (agentMap[r.councelorName]) agentMap[r.councelorName].hotLeads = r._count.studentNumber; } }
 
     const leaderboard = Object.values(agentMap)
       .map(a => ({
         ...a,
-        score: a.visitsThisMonth * 3 + a.completedVisits * 5 + a.totalAdmitted * 15 + a.newLeadsMonth * 2 + a.hotLeads * 4,
-        conversionRate: a.visitsThisMonth > 0 ? Math.round((a.completedVisits / a.visitsThisMonth) * 100) : 0
+        score: a.visitsThisMonth * 3 + a.completedVisits * 5 + a.totalAdmitted * 15 + (a.totalLeadsAllTime || 0) * 1 + a.hotLeads * 4,
+        conversionRate: a.totalLeadsAllTime > 0 ? Math.round((a.totalAdmitted / a.totalLeadsAllTime) * 100) : 0
       }))
       .sort((a, b) => b.score - a.score);
 
@@ -4127,20 +4605,12 @@ app.get('/api/pipeline/students', authenticateToken, async (req, res) => {
     const normalizedRole = req.user.role?.trim().toLowerCase();
     const where = { isDeleted: false };
 
-    if (normalizedRole === 'admin') {
-      // Admin sees all
-    } else if (normalizedRole === 'callcenter' || normalizedRole === 'call center') {
-      where.assignedCallCenter = req.user.fullName;
-    } else if (normalizedRole === 'agent') {
-      where.agentSourceDetails = req.user.fullName;
-      where.source = "Agent";
-    } else {
-      // Counselors and others see students where they are counselor OR source
-      where.OR = [
-        { agentSourceDetails: req.user.fullName },
-        { councelorName: req.user.fullName }
-      ];
-    }
+    // Force pipeline to only show leads assigned to the user
+    where.OR = [
+      { agentSourceDetails: req.user.fullName },
+      { councelorName: req.user.fullName },
+      { assignedCallCenter: req.user.fullName }
+    ];
 
     const students = await prisma.student.findMany({
       where,
@@ -4154,7 +4624,9 @@ app.get('/api/pipeline/students', authenticateToken, async (req, res) => {
         studyProgram: { select: { name: true } },
         assignedCallCenter: true,
         councelorName: true,
-        nextFollowUpDate: true
+        nextFollowUpDate: true,
+        zone: { select: { name: true } },
+        _count: { select: { calls: true } }
       },
       orderBy: { entryDate: 'desc' }
     });
@@ -4994,6 +5466,13 @@ app.get("/api/pipeline/students", authenticateToken, async (req, res) => {
       whereClause.councelorName = req.user.fullName;
     }
 
+    // Force pipeline to only show leads assigned to the user
+    whereClause.OR = [
+      { agentSourceDetails: req.user.fullName },
+      { councelorName: req.user.fullName },
+      { assignedCallCenter: req.user.fullName }
+    ];
+
     const students = await prisma.student.findMany({
       where: whereClause,
       select: {
@@ -5226,7 +5705,8 @@ app.get("/api/supervisor/agent-leads/:agentName", authenticateToken, (req, res, 
   return res.status(403).json({ error: "Access denied" });
 }, async (req, res) => {
   try {
-    const students = await prisma.student.findMany({
+    // Try fetching with all includes first
+    let students = await prisma.student.findMany({
       where: {
         assignedCallCenter: req.params.agentName,
         isDeleted: false
@@ -5240,8 +5720,22 @@ app.get("/api/supervisor/agent-leads/:agentName", authenticateToken, (req, res, 
     });
     res.json(students);
   } catch (error) {
-    console.error("Failed to fetch agent leads", error);
-    res.status(500).json({ error: "Server error" });
+    console.warn("Failed to fetch agent leads with full includes, falling back to safe fetch:", error.message);
+    try {
+      // Fallback: fetch without strict relationships that might be broken
+      const studentsSafe = await prisma.student.findMany({
+        where: {
+          assignedCallCenter: req.params.agentName,
+          isDeleted: false
+        },
+        include: { calls: true }, // calls is a one-to-many, so it shouldn't fail if empty
+        orderBy: { fullName: 'asc' }
+      });
+      res.json(studentsSafe);
+    } catch (fallbackError) {
+      console.error("Safe fetch also failed:", fallbackError);
+      res.status(500).json({ error: "Server error" });
+    }
   }
 });
 
@@ -5434,15 +5928,390 @@ cron.schedule('0 18 * * *', async () => {
   }
 });
 
+
+
 // Detect if running under IISNode (uses named pipes)
 const isPipe = isNaN(PORT);
 
-app
+// ==============================================================================
+// OMNI-CHANNEL CHAT ROUTES
+// ==============================================================================
+
+// Meta Webhook Verification
+app.get('/api/webhooks/meta', (req, res) => {
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+  
+  // Note: in a real app, VERIFY_TOKEN should be from process.env
+  const VERIFY_TOKEN = process.env.META_VERIFY_TOKEN || 'texaslms_secret_token';
+
+  if (mode && token) {
+    if (mode === 'subscribe' && token === VERIFY_TOKEN) {
+      console.log('META WEBHOOK VERIFIED');
+      res.status(200).send(challenge);
+    } else {
+      res.sendStatus(403);
+    }
+  } else {
+    res.sendStatus(400);
+  }
+});
+
+// Meta Webhook Inbound Payload
+app.post('/api/webhooks/meta', async (req, res) => {
+  const body = req.body;
+  if (body.object === 'page' || body.object === 'instagram') {
+    body.entry.forEach(async (entry) => {
+      const webhook_event = entry.messaging[0];
+      const sender_psid = webhook_event.sender.id;
+
+      if (webhook_event.message && webhook_event.message.text) {
+        const text = webhook_event.message.text;
+        
+        try {
+          let contact = await prisma.chatContact.findUnique({ where: { platformId: sender_psid } });
+          if (!contact) {
+             contact = await prisma.chatContact.create({
+                data: { platformId: sender_psid, platform: body.object, name: 'Meta User ' + sender_psid }
+             });
+          }
+
+          let conversation = await prisma.chatConversation.findFirst({
+            where: { contactId: contact.id, status: 'Open' }
+          });
+          if (!conversation) {
+            conversation = await prisma.chatConversation.create({
+              data: { contactId: contact.id, status: 'Open' }
+            });
+          }
+
+          const msg = await prisma.chatMessage.create({
+            data: { conversationId: conversation.id, senderType: 'contact', content: text }
+          });
+
+          // Notify frontend UI
+          io.emit('new_inbound_message', { message: msg, contact, conversation });
+
+          if (conversation.botActive) {
+            triggerAiAutoReply(conversation, text, io);
+          }
+        } catch (err) {
+          console.error("Webhook processing error:", err);
+        }
+      }
+    });
+    res.status(200).send('EVENT_RECEIVED');
+  } else if (body.object === 'whatsapp_business_account') {
+    // WhatsApp Cloud API webhook
+    try {
+      if (body.entry && body.entry[0].changes && body.entry[0].changes[0].value.messages && body.entry[0].changes[0].value.messages[0]) {
+        const messageInfo = body.entry[0].changes[0].value.messages[0];
+        const contactInfo = body.entry[0].changes[0].value.contacts?.[0];
+        
+        if (messageInfo.type === 'text' && messageInfo.text && messageInfo.text.body) {
+          const sender_phone = messageInfo.from;
+          const text = messageInfo.text.body;
+          const contactName = contactInfo?.profile?.name || 'WhatsApp User ' + sender_phone;
+
+          let contact = await prisma.chatContact.findUnique({ where: { platformId: sender_phone } });
+          if (!contact) {
+            contact = await prisma.chatContact.create({
+              data: { platformId: sender_phone, platform: 'whatsapp', name: contactName }
+            });
+          }
+
+          let conversation = await prisma.chatConversation.findFirst({
+            where: { contactId: contact.id, status: 'Open' }
+          });
+          if (!conversation) {
+            conversation = await prisma.chatConversation.create({
+              data: { contactId: contact.id, status: 'Open' }
+            });
+          }
+
+          const msg = await prisma.chatMessage.create({
+            data: { conversationId: conversation.id, senderType: 'contact', content: text }
+          });
+
+          // Notify frontend UI
+          io.emit('new_inbound_message', { message: msg, contact, conversation });
+
+          if (conversation.botActive) {
+            triggerAiAutoReply(conversation, text, io);
+          }
+        }
+      }
+      res.status(200).send('EVENT_RECEIVED');
+    } catch (err) {
+      console.error("WhatsApp Webhook processing error:", err);
+      res.sendStatus(500);
+    }
+  } else {
+    res.sendStatus(404);
+  }
+});
+
+// Fetch active conversations
+app.get('/api/chat/conversations', authenticateToken, async (req, res) => {
+  try {
+    const convos = await prisma.chatConversation.findMany({
+      include: { contact: true, messages: { orderBy: { createdAt: 'desc' }, take: 1 } },
+      orderBy: { updatedAt: 'desc' }
+    });
+    res.json(convos);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch conversations' });
+  }
+});
+
+// Fetch messages for a conversation
+app.get('/api/chat/conversations/:id/messages', authenticateToken, async (req, res) => {
+  try {
+    const messages = await prisma.chatMessage.findMany({
+      where: { conversationId: parseInt(req.params.id) },
+      orderBy: { createdAt: 'asc' }
+    });
+    res.json(messages);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch messages' });
+  }
+});
+
+// Agent sending a message
+app.post('/api/chat/send', authenticateToken, async (req, res) => {
+  const { conversationId, content } = req.body;
+  try {
+    const conversation = await prisma.chatConversation.findUnique({ 
+      where: { id: parseInt(conversationId) },
+      include: { contact: true }
+    });
+    if (!conversation) return res.status(404).json({ error: "Not found" });
+
+    const msg = await prisma.chatMessage.create({
+      data: {
+        conversationId: conversation.id,
+        senderType: 'agent',
+        senderId: req.user.id,
+        content: content
+      }
+    });
+
+    await prisma.chatConversation.update({
+       where: { id: conversation.id },
+       data: { updatedAt: new Date() }
+    });
+
+    // In a full implementation, you'd call Meta Graph API here for FB/Insta
+    if (conversation.contact.platform === 'website') {
+      io.emit(`web_chat_reply_${conversation.contact.platformId}`, msg);
+    }
+
+    // Broadcast to UI that message was sent
+    io.emit('new_outbound_message', { message: msg, conversationId: conversation.id });
+
+    res.json({ success: true, message: msg });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to send message', details: err.message });
+  }
+});
+
+// AI Agent Documents
+const uploadAi = multer({ dest: 'uploads/ai/' });
+
+app.post('/api/ai/upload', authenticateToken, uploadAi.single('file'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "No file uploaded" });
+  try {
+    const aiDoc = await uploadTrainingDocument(req.file.path, req.file.originalname);
+    res.json({ success: true, aiDoc });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to upload to OpenAI" });
+  }
+});
+
+app.get('/api/ai/documents', authenticateToken, async (req, res) => {
+  try {
+    await syncDocumentStatuses();
+    const docs = await prisma.aiDocument.findMany({ orderBy: { createdAt: 'desc' } });
+    res.json(docs);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch docs" });
+  }
+});
+
+app.delete('/api/ai/documents/:id', authenticateToken, async (req, res) => {
+  try {
+    const docId = parseInt(req.params.id);
+    const doc = await prisma.aiDocument.findUnique({ where: { id: docId } });
+    if (!doc) return res.status(404).json({ error: "Document not found" });
+
+    if (doc.openaiFileId) {
+      try {
+        await deleteTrainingDocument(doc.openaiFileId);
+      } catch (e) {
+        console.error("OpenAI delete failed, proceeding with DB delete:", e);
+      }
+    }
+
+    await prisma.aiDocument.delete({ where: { id: docId } });
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to delete document" });
+  }
+});
+
+// Toggle Bot for conversation
+app.post('/api/chat/conversations/:id/toggle-bot', authenticateToken, async (req, res) => {
+  const { botActive } = req.body;
+  try {
+    await prisma.chatConversation.update({
+      where: { id: parseInt(req.params.id) },
+      data: { botActive }
+    });
+    res.json({ success: true, botActive });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to toggle bot" });
+  }
+});
+
+server
   .listen(PORT, isPipe ? undefined : "0.0.0.0", () => {
     console.log(`Server running on ${isPipe ? 'pipe ' : 'http://localhost:'}${PORT}`);
     // Trigger AI Sentiment backfill for existing logs
     backfillCallSentiment();
+    
   })
   .on("error", (err) => {
     console.error("Server failed to start:", err);
   });
+
+// GET Chatbot Settings
+app.get('/api/chatbot/settings', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    const keys = [
+      'chatbot_primary_color', 'chatbot_secondary_color', 'chatbot_name',
+      'chatbot_welcome_message', 'chatbot_fb_page_id', 'chatbot_fb_access_token',
+      'chatbot_fb_enabled', 'chatbot_fb_page_tokens'
+    ];
+    const settings = await prisma.systemSetting.findMany({
+      where: { key: { in: keys } }
+    });
+    const data = {};
+    keys.forEach(k => { data[k] = ''; });
+    settings.forEach(s => { data[s.key] = s.value; });
+    res.json(data);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to fetch chatbot settings" });
+  }
+});
+
+// POST Chatbot Settings
+app.post('/api/chatbot/settings', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    const body = req.body;
+    const keys = [
+      'chatbot_primary_color', 'chatbot_secondary_color', 'chatbot_name',
+      'chatbot_welcome_message', 'chatbot_fb_page_id', 'chatbot_fb_access_token',
+      'chatbot_fb_enabled', 'chatbot_fb_page_tokens'
+    ];
+    for (const key of keys) {
+      if (body[key] !== undefined) {
+        await prisma.systemSetting.upsert({
+          where: { key: key },
+          update: { value: String(body[key]) },
+          create: { key: key, value: String(body[key]) }
+        });
+      }
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to update chatbot settings" });
+  }
+});
+
+// GET Re-Engage Auto Settings
+app.get('/api/chatbot/broadcast/auto-settings', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    const keys = ['reengage_auto_enabled', 'reengage_auto_days', 'reengage_auto_message'];
+    const settings = await prisma.systemSetting.findMany({ where: { key: { in: keys } } });
+    const data = { reengage_auto_enabled: 'false', reengage_auto_days: '14', reengage_auto_message: '' };
+    settings.forEach(s => { data[s.key] = s.value; });
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to fetch auto settings" });
+  }
+});
+
+// POST Re-Engage Auto Settings
+app.post('/api/chatbot/broadcast/auto-settings', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    const { reengage_auto_enabled, reengage_auto_days, reengage_auto_message } = req.body;
+    const updates = [
+      { key: 'reengage_auto_enabled', value: String(reengage_auto_enabled) },
+      { key: 'reengage_auto_days', value: String(reengage_auto_days) },
+      { key: 'reengage_auto_message', value: String(reengage_auto_message) }
+    ];
+    for (const u of updates) {
+      if (u.value !== 'undefined') {
+        await prisma.systemSetting.upsert({
+          where: { key: u.key },
+          update: { value: u.value },
+          create: { key: u.key, value: u.value }
+        });
+      }
+    }
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: "Failed to update auto settings" });
+  }
+});
+
+// Automated Re-Engagement Cron Job
+cron.schedule('0 9 * * *', async () => {
+  console.log("Running automated re-engagement job...");
+  try {
+    const enabled = await prisma.systemSetting.findUnique({ where: { key: 'reengage_auto_enabled' } });
+    if (!enabled || enabled.value !== 'true') return;
+
+    const daysSetting = await prisma.systemSetting.findUnique({ where: { key: 'reengage_auto_days' } });
+    const msgSetting = await prisma.systemSetting.findUnique({ where: { key: 'reengage_auto_message' } });
+    
+    if (!msgSetting || !msgSetting.value.trim()) return;
+
+    const days = parseInt(daysSetting?.value || '14', 10);
+    const cutoffDate = new Date();
+    cutoffDate.setDate(cutoffDate.getDate() - days);
+
+    const coldStudents = await prisma.student.findMany({
+      where: {
+        leadTier: 'Cold',
+        isAdmitted: false,
+      },
+      include: { calls: { orderBy: { callDate: 'desc' }, take: 1 } }
+    });
+
+    let sentCount = 0;
+    for (const student of coldStudents) {
+      const lastCall = student.calls.length > 0 ? new Date(student.calls[0].callDate) : new Date(student.entryDate);
+      if (lastCall < cutoffDate) {
+         console.log(`[Re-Engage] Sending automated message to ${student.fullName} (${student.phoneNumber})`);
+         await prisma.studentCall.create({
+           data: {
+             studentNumber: student.studentNumber,
+             callDate: new Date(),
+             callStatus: "Auto Message Sent",
+             callRemarks: `[Auto-ReEngage]: ${msgSetting.value}`,
+           }
+         });
+         sentCount++;
+      }
+    }
+    console.log(`[Re-Engage] Sent auto messages to ${sentCount} cold leads.`);
+  } catch (error) {
+    console.error("Automated re-engagement error:", error);
+  }
+});

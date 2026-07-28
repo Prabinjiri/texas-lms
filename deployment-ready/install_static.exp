@@ -1,0 +1,24 @@
+#!/usr/bin/expect -f
+set timeout 300
+spawn ssh -o StrictHostKeyChecking=no root@10.10.60.10
+expect "password:"
+send "Nepal@123\r"
+expect "#"
+send "cd /tmp && curl -O https://pkgs.tailscale.com/stable/tailscale_1.70.0_amd64.tgz\r"
+expect "#"
+send "tar xzf tailscale_1.70.0_amd64.tgz\r"
+expect "#"
+send "cp tailscale_1.70.0_amd64/tailscaled /usr/sbin/tailscaled\r"
+expect "#"
+send "cp tailscale_1.70.0_amd64/tailscale /usr/bin/tailscale\r"
+expect "#"
+send "cp tailscale_1.70.0_amd64/systemd/tailscaled.service /etc/systemd/system/\r"
+expect "#"
+send "systemctl enable --now tailscaled\r"
+expect "#"
+send "tailscale up\r"
+expect -re "https://login.tailscale.com/a/\[a-zA-Z0-9]+"
+set url $expect_out(0,string)
+puts "\n\nTAILSCALE_URL: $url\n\n"
+expect "#"
+send "exit\r"

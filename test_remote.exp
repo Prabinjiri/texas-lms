@@ -1,0 +1,10 @@
+#!/usr/bin/expect -f
+set timeout -1
+spawn ssh -o StrictHostKeyChecking=no myadmin@45.148.29.150 "grep -rnwi 'Namaste' /var/www/html || true"
+expect {
+    "password:" {
+        send "ind_iaec_ho1_161\r"
+        exp_continue
+    }
+    eof
+}

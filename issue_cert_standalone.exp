@@ -1,0 +1,10 @@
+#!/usr/bin/expect -f
+set timeout 120
+spawn ssh -o StrictHostKeyChecking=no root@10.10.60.10 "systemctl stop httpd && /root/.acme.sh/acme.sh --issue -d pbx.tenleads.com --standalone --server letsencrypt --force > /tmp/acme_standalone.log 2>&1; cat /tmp/acme_standalone.log; /root/.acme.sh/acme.sh --install-cert -d pbx.tenleads.com --cert-file /etc/asterisk/keys/asterisk.crt --key-file /etc/asterisk/keys/asterisk.key --fullchain-file /etc/asterisk/keys/asterisk.pem --reloadcmd \"systemctl restart asterisk\"; systemctl start httpd"
+expect {
+    "assword:" {
+        send "Nepal@123\r"
+        exp_continue
+    }
+    eof
+}

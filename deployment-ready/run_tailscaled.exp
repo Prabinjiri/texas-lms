@@ -1,0 +1,10 @@
+#!/usr/bin/expect -f
+set timeout 30
+spawn ssh -o StrictHostKeyChecking=no root@10.10.60.10
+expect "password:"
+send "Nepal@123\r"
+expect "#"
+send "/usr/sbin/tailscaled\r"
+expect "failed"
+expect "#"
+send "exit\r"

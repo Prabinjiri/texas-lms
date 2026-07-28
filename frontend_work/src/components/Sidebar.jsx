@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { LayoutDashboard, GraduationCap, BookOpen, Calendar, MapPin, Users, User, Database, BarChart2, LogOut, Phone, Activity, Download, MessageCircle, Kanban, Mail, Trophy, HelpCircle, Brain, X, ChevronDown, Plus } from 'lucide-react';
+import { LayoutDashboard, GraduationCap, BookOpen, Calendar, MapPin, Users, User, Database, BarChart2, LogOut, Phone, Activity, Download, MessageCircle, MessageSquare, Kanban, Mail, Trophy, HelpCircle, Brain, X, ChevronDown, Plus, Volume2, Settings, Megaphone } from 'lucide-react';
 
 function Sidebar({ isOpen, onClose }) {
   const navigate = useNavigate();
@@ -121,6 +121,14 @@ function Sidebar({ isOpen, onClose }) {
                   <span className="font-bold text-xs">Dashboard</span>
                 </NavLink>
               </li>
+              {hasMenuAccess('menu_pipeline') && (
+                <li>
+                  <NavLink to="/pipeline" className={({ isActive }) => `flex items-center px-3 py-2 rounded-lg transition-all duration-200 group ${isActive ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-600 hover:bg-slate-50 hover:text-indigo-600'}`}>
+                    <Kanban size={16} className={`mr-2.5 transition-colors ${location.pathname === '/pipeline' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500'}`} />
+                    <span className="font-bold text-xs">Visual Pipeline</span>
+                  </NavLink>
+                </li>
+              )}
             </>
           )}
           
@@ -289,20 +297,59 @@ function Sidebar({ isOpen, onClose }) {
                   <span className="font-bold text-xs">Conversion Funnel</span>
                 </NavLink>
               </li>
+              <li>
+                <NavLink to="/activity-logs" className={({ isActive }) => `flex items-center px-3 py-2 rounded-lg transition-all duration-200 group ${isActive ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-600 hover:bg-slate-50 hover:text-indigo-600'}`}>
+                  <Database size={16} className={`mr-2.5 transition-colors ${location.pathname === '/activity-logs' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500'}`} />
+                  <span className="font-bold text-xs">System Activity Logs</span>
+                </NavLink>
+              </li>
             </>
           )}
 
-          {(hasMenuAccess('menu_dialer_settings') || hasMenuAccess('menu_whatsapp_settings') || hasMenuAccess('menu_email_settings') || hasMenuAccess('menu_pipeline')) && (
+          {(hasMenuAccess('menu_dialer_settings') || hasMenuAccess('menu_whatsapp_settings') || hasMenuAccess('menu_email_settings') || hasMenuAccess('menu_pipeline') || hasMenuAccess('menu_broadcast') || hasMenuAccess('menu_omni_inbox') || hasMenuAccess('menu_agent_training') || hasMenuAccess('menu_chatbot_settings')) && (
             <>
               <div className="px-3 py-1 mt-3 text-[9px] font-black text-slate-400 uppercase tracking-widest">Tools</div>
-              {hasMenuAccess('menu_pipeline') && (
+              {hasMenuAccess('menu_omni_inbox') && (
                 <li>
-                  <NavLink to="/pipeline" className={({ isActive }) => `flex items-center px-3 py-2 rounded-lg transition-all duration-200 group ${isActive ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-600 hover:bg-slate-50 hover:text-indigo-600'}`}>
-                    <Kanban size={16} className={`mr-2.5 transition-colors ${location.pathname === '/pipeline' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500'}`} />
-                    <span className="font-bold text-xs">Pipeline</span>
+                  <NavLink to="/omni-inbox" className={({ isActive }) => `flex items-center px-3 py-2 rounded-lg transition-all duration-200 group ${isActive ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-600 hover:bg-slate-50 hover:text-indigo-600'}`}>
+                    <MessageSquare size={16} className={`mr-2.5 transition-colors ${location.pathname === '/omni-inbox' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500'}`} />
+                    <span className="font-bold text-xs">Omni Inbox</span>
                   </NavLink>
                 </li>
               )}
+              {hasMenuAccess('menu_agent_training') && (
+                <li>
+                  <NavLink to="/agent-training" className={({ isActive }) => `flex items-center px-3 py-2 rounded-lg transition-all duration-200 group ${isActive ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-600 hover:bg-slate-50 hover:text-indigo-600'}`}>
+                    <Brain size={16} className={`mr-2.5 transition-colors ${location.pathname === '/agent-training' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500'}`} />
+                    <span className="font-bold text-xs">AI Agent Training</span>
+                  </NavLink>
+                </li>
+              )}
+              {hasMenuAccess('menu_chatbot_settings') && (
+                <li>
+                  <NavLink to="/chatbot-settings" className={({ isActive }) => `flex items-center px-3 py-2 rounded-lg transition-all duration-200 group ${isActive ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-600 hover:bg-slate-50 hover:text-indigo-600'}`}>
+                    <Settings size={16} className={`mr-2.5 transition-colors ${location.pathname === '/chatbot-settings' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500'}`} />
+                    <span className="font-bold text-xs">Chatbot Channels</span>
+                  </NavLink>
+                </li>
+              )}
+              {hasMenuAccess('menu_broadcast') && (
+                <li>
+                  <NavLink to="/re-engage" className={({ isActive }) => `flex items-center px-3 py-2 rounded-lg transition-all duration-200 group ${isActive ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-600 hover:bg-slate-50 hover:text-indigo-600'}`}>
+                    <Megaphone size={16} className={`mr-2.5 transition-colors ${location.pathname === '/re-engage' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500'}`} />
+                    <span className="font-bold text-xs">Re-engage (Broadcast)</span>
+                  </NavLink>
+                </li>
+              )}
+              {hasMenuAccess('menu_broadcast') && (
+                <li>
+                  <NavLink to="/broadcast" className={({ isActive }) => `flex items-center px-3 py-2 rounded-lg transition-all duration-200 group ${isActive ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-600 hover:bg-slate-50 hover:text-indigo-600'}`}>
+                    <Volume2 size={16} className={`mr-2.5 transition-colors ${location.pathname === '/broadcast' ? 'text-white' : 'text-slate-400 group-hover:text-indigo-500'}`} />
+                    <span className="font-bold text-xs">Voice Broadcast</span>
+                  </NavLink>
+                </li>
+              )}
+
               {hasMenuAccess('menu_leaderboard') && (
                 <li>
                   <NavLink to="/leaderboard" className={({ isActive }) => `flex items-center px-3 py-2 rounded-lg transition-all duration-200 group ${isActive ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-600 hover:bg-slate-50 hover:text-indigo-600'}`}>

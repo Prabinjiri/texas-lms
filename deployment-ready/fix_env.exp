@@ -1,0 +1,13 @@
+#!/usr/bin/expect -f
+set timeout 30
+spawn ssh -o StrictHostKeyChecking=no root@10.10.60.10
+expect "password:"
+send "Nepal@123\r"
+expect "#"
+send "mkdir -p /etc/default && touch /etc/default/tailscaled\r"
+expect "#"
+send "systemctl enable --now tailscaled\r"
+expect "#"
+send "systemctl status tailscaled\r"
+expect "#"
+send "exit\r"

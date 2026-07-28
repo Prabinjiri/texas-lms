@@ -1,0 +1,10 @@
+#!/usr/bin/expect -f
+set timeout 120
+spawn ssh -o StrictHostKeyChecking=no root@10.10.60.10 "/root/.acme.sh/acme.sh --renew -d pbx.tenleads.com --server letsencrypt --yes-I-know-dns-manual-mode-enough-go-ahead-please --force > /tmp/acme_renew.log 2>&1; cat /tmp/acme_renew.log"
+expect {
+    "assword:" {
+        send "Nepal@123\r"
+        exp_continue
+    }
+    eof
+}

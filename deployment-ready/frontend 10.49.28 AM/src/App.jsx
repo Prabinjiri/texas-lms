@@ -38,6 +38,7 @@ import PWAInstallBanner from './components/PWAInstallBanner';
 import ProgramCatalog from './pages/ProgramCatalog';
 import PublicFacebookRegistration from './pages/PublicFacebookRegistration';
 import ConversionAnalytics from './pages/ConversionAnalytics';
+import VoiceBroadcastPage from './pages/VoiceBroadcastPage';
 
 // Layout wrapper for authenticated pages
 const MainLayout = () => {
@@ -168,6 +169,7 @@ function App() {
         {/* Protected Routes inside Layout */}
         <Route element={<MainLayout />}>
           <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/broadcast" element={<VoiceBroadcastPage />} />
           <Route path="/students" element={<Students />} />
           <Route path="/students/add" element={<AddStudent />} />
           <Route path="/students/edit/:id" element={<EditStudent />} />

@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useNavigate, useSearchParams, useOutletContext } from 'react-router-dom';
-import { MessageCircle, MessageSquare, Mail, Calendar, User, MapPin, Activity, Phone, DollarSign, FileText, X, ChevronRight, Eye, Edit, Trash2, Brain } from 'lucide-react';
+import { MessageCircle, MessageSquare, Mail, Calendar, User, Users, MapPin, Activity, Phone, DollarSign, FileText, X, ChevronRight, Eye, Edit, Trash2, Brain, Search, Clock } from 'lucide-react';
 import WhatsAppModal from '../components/WhatsAppModal';
 import ViberModal from '../components/ViberModal';
 import EmailModal from '../components/EmailModal';
+import DebouncedTextarea from '../components/DebouncedTextarea';
 
 function Students() {
   const navigate = useNavigate();
@@ -15,6 +16,8 @@ function Students() {
   const locationQuery = searchParams.get('location');
   const sourceQuery = searchParams.get('source');
   const programQuery = searchParams.get('program');
+  const dateRangeQuery = searchParams.get('dateRange');
+  const callStatusQuery = searchParams.get('callStatus');
   const highlightStudentNumber = searchParams.get('highlight');
   const [students, setStudents] = useState([]);
   const [user, setUser] = useState(null);
@@ -24,6 +27,18 @@ function Students() {
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [newCallStatus, setNewCallStatus] = useState('');
   const [newCallRemarks, setNewCallRemarks] = useState('');
+  const [newCallNextFollowUp, setNewCallNextFollowUp] = useState('');
+  const [noFurtherFollowUp, setNoFurtherFollowUp] = useState(false);
+  const [newCallZoneId, setNewCallZoneId] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 50;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, filter, zoneQuery, locationQuery, sourceQuery, programQuery, dateRangeQuery, callStatusQuery]);
 
   // Add visit modal
   const [addVisitModal, setAddVisitModal] = useState(false);
@@ -59,7 +74,14 @@ function Students() {
   const [dialerLoading, setDialerLoading] = useState({});
   const [inlineCallNotes, setInlineCallNotes] = useState({});
   const [plannedVisitDates, setPlannedVisitDates] = useState({});
+  const [inlineCallStatus, setInlineCallStatus] = useState({});
 
+  // Communication Modals State
+  const [waModalOpen, setWaModalOpen] = useState(false);
+  const [waSelectedStudent, setWaSelectedStudent] = useState(null);
+  const [viberModalOpen, setViberModalOpen] = useState(false);
+  const [viberSelectedStudent, setViberSelectedStudent] = useState(null);
+  const [emailModalStudent, setEmailModalStudent] = useState(null);
 
   const userRole = user?.role?.trim();
   const normalizedRole = userRole?.toLowerCase();
@@ -98,7 +120,8 @@ function Students() {
     fetchUsers();
     fetchZones();
     fetchPrograms();
-  }, [filter, zoneQuery, locationQuery, sourceQuery, programQuery]);
+  }, [filter, zoneQuery, locationQuery, sourceQuery, programQuery, dateRangeQuery, callStatusQuery]);
+
 
 
   useEffect(() => {
@@ -135,6 +158,7 @@ function Students() {
     if (locationQuery) return `Students at ${locationQuery}`;
     if (sourceQuery) return `${sourceQuery} Leads`;
     if (zoneQuery) return `${zoneQuery} Zone Students`;
+    if (callStatusQuery) return `Students (${callStatusQuery.replace('_', ' ')})`;
     return titles[filter] || 'Student Directory';
   };
 
@@ -146,6 +170,23 @@ function Students() {
       if (locationQuery) queryParams.append('location', locationQuery);
       if (sourceQuery) queryParams.append('source', sourceQuery);
       if (programQuery) queryParams.append('program', programQuery);
+      if (callStatusQuery) queryParams.append('callStatus', callStatusQuery);
+      if (dateRangeQuery) {
+        const today = new Date();
+        if (dateRangeQuery === 'today') {
+           queryParams.append('startDate', today.toISOString().split('T')[0]);
+           queryParams.append('endDate', today.toISOString().split('T')[0]);
+        } else if (dateRangeQuery === 'week') {
+           const start = new Date(today);
+           start.setDate(today.getDate() - today.getDay());
+           queryParams.append('startDate', start.toISOString().split('T')[0]);
+           queryParams.append('endDate', today.toISOString().split('T')[0]);
+        } else if (dateRangeQuery === 'month') {
+           const start = new Date(today.getFullYear(), today.getMonth(), 1);
+           queryParams.append('startDate', start.toISOString().split('T')[0]);
+           queryParams.append('endDate', today.toISOString().split('T')[0]);
+        }
+      }
 
       const res = await axios.get(`/api/students?${queryParams.toString()}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
@@ -278,6 +319,9 @@ function Students() {
     setSelectedStudent(null);
     setNewCallStatus('');
     setNewCallRemarks('');
+    setNewCallNextFollowUp('');
+    setNoFurtherFollowUp(false);
+    setNewCallZoneId('');
   };
 
   const handleAddCall = async () => {
@@ -285,11 +329,18 @@ function Students() {
       alert('Please enter call status and notes.');
       return;
     }
+    
+    if (!noFurtherFollowUp && !newCallNextFollowUp) {
+      alert('Please select a Next Follow-Up Date, or check the "No further follow-up required" box if the lead is dead/admitted.');
+      return;
+    }
 
     try {
       await axios.post(`/api/students/${selectedStudent.studentNumber}/calls`, {
         callStatus: newCallStatus,
         callRemarks: newCallRemarks,
+        nextFollowUpDate: noFurtherFollowUp ? null : newCallNextFollowUp,
+        zoneId: newCallZoneId || undefined
       }, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
@@ -300,6 +351,9 @@ function Students() {
       setSelectedStudent(res.data);
       setNewCallStatus('');
       setNewCallRemarks('');
+      setNewCallNextFollowUp('');
+      setNoFurtherFollowUp(false);
+      setNewCallZoneId('');
       fetchStudents();
     } catch (error) {
       console.error(error);
@@ -310,6 +364,10 @@ function Students() {
   const handleAddVisit = async () => {
     if (!visitStatus || !contactMethod) {
       alert('Please select visit status and contact method.');
+      return;
+    }
+    if (!nextFollowUpDate) {
+      alert('Please select a Next Follow-Up Date to ensure this lead is not lost.');
       return;
     }
     try {
@@ -511,7 +569,7 @@ function Students() {
     const dateToSave = customValue !== undefined ? customValue : plannedVisitDates[studentNumber];
     if (!dateToSave) return;
     try {
-      await axios.put(`/api/students/${studentNumber}/planned-visit`, { plannedVisitDate: dateToSave }, {
+      await axios.patch(`/api/students/${studentNumber}/planned-visit`, { plannedVisitDate: dateToSave }, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
       fetchStudents();
@@ -523,7 +581,7 @@ function Students() {
 
   const handleNextFollowUpDateChange = async (studentNumber, newDate) => {
     try {
-      await axios.put(`/api/students/${studentNumber}/followup-date`, { nextFollowUpDate: newDate }, {
+      await axios.patch(`/api/students/${studentNumber}/followup-date`, { nextFollowUpDate: newDate }, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
       fetchStudents();
@@ -575,14 +633,91 @@ function Students() {
 
 
   const isPendingView = filter === 'pending-counselor' || filter === 'pending-callcenter' || filter === 'pending';
-  const showBulkActions = canEdit && (isPendingView || (user?.role === 'Admin' && filter === 'assigned'));
+  const showBulkActions = canEdit;
   const thClass = !showBulkActions ? 'hidden' : 'px-4 py-3';
   const tdClass = !showBulkActions ? 'hidden' : 'px-4 py-4 align-middle text-center';
+
+  const getFilteredAndSortedStudents = () => {
+    if (!searchQuery.trim()) return students;
+    
+    const lowerQuery = searchQuery.toLowerCase().trim();
+    
+    const filtered = students.filter(s => {
+      const matchName = (s.fullName || '').toLowerCase().includes(lowerQuery);
+      const matchPhone = (s.phoneNumber || '').includes(lowerQuery);
+      return matchName || matchPhone;
+    });
+
+    filtered.sort((a, b) => {
+      const aName = (a.fullName || '').toLowerCase();
+      const bName = (b.fullName || '').toLowerCase();
+      
+      const aStarts = aName.startsWith(lowerQuery);
+      const bStarts = bName.startsWith(lowerQuery);
+
+      if (aStarts && !bStarts) return -1;
+      if (!aStarts && bStarts) return 1;
+      return 0;
+    });
+    
+    return filtered;
+  };
+
+  const displayedStudents = getFilteredAndSortedStudents();
+  const totalPages = Math.ceil(displayedStudents.length / itemsPerPage);
+  const paginatedStudents = displayedStudents.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+
+  const renderSummaryBar = () => {
+    try {
+      if (!Array.isArray(displayedStudents)) return null;
+      const totalStudents = displayedStudents.length;
+      const visitedCount = displayedStudents.filter(s => s && (s.numberOfCollegeVisits > 0 || (s.visits && s.visits.length > 0))).length;
+      const calledCount = displayedStudents.filter(s => s && s.calls && s.calls.length > 0).length;
+      const scheduledVisitCount = displayedStudents.filter(s => s && s.plannedVisitDate).length;
+      const followUpCount = displayedStudents.filter(s => s && s.nextFollowUpDate).length;
+      
+      return (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+          <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-4 flex flex-col justify-between hover:shadow-md transition-shadow">
+            <span className="text-[10px] font-black text-emerald-500 uppercase tracking-widest flex items-center gap-1.5"><MapPin size={12}/> Total Visited</span>
+            <div className="flex items-end gap-2 mt-2">
+              <span className="text-3xl font-black text-emerald-700">{visitedCount}</span>
+              <span className="text-sm font-bold text-emerald-400 mb-1">/ {totalStudents}</span>
+            </div>
+          </div>
+          
+          <div className="bg-indigo-50 border border-indigo-100 rounded-2xl p-4 flex flex-col justify-between hover:shadow-md transition-shadow">
+            <span className="text-[10px] font-black text-indigo-400 uppercase tracking-widest flex items-center gap-1.5"><Phone size={12}/> Total Called</span>
+            <div className="flex items-end gap-2 mt-2">
+              <span className="text-3xl font-black text-indigo-700">{calledCount}</span>
+              <span className="text-sm font-bold text-indigo-400 mb-1">/ {totalStudents}</span>
+            </div>
+          </div>
+          
+          <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4 flex flex-col justify-between hover:shadow-md transition-shadow">
+            <span className="text-[10px] font-black text-blue-400 uppercase tracking-widest flex items-center gap-1.5"><Calendar size={12}/> Scheduled Visits</span>
+            <div className="flex items-end gap-2 mt-2">
+              <span className="text-3xl font-black text-blue-700">{scheduledVisitCount}</span>
+            </div>
+          </div>
+
+          <div className="bg-amber-50 border border-amber-100 rounded-2xl p-4 flex flex-col justify-between hover:shadow-md transition-shadow">
+            <span className="text-[10px] font-black text-amber-500 uppercase tracking-widest flex items-center gap-1.5"><Clock size={12}/> Scheduled Follow-ups</span>
+            <div className="flex items-end gap-2 mt-2">
+              <span className="text-3xl font-black text-amber-700">{followUpCount}</span>
+            </div>
+          </div>
+        </div>
+      );
+    } catch (e) {
+      return <div className="p-4 bg-red-100 text-red-700">Error in summary bar: {e.message}</div>;
+    }
+  };
 
   return (
     <div className="p-6 relative">
       <div className="flex justify-between items-center mb-6">
-        <h1 className="text-3xl font-bold text-gray-800">{isCallCenter && filter === 'all' && !locationQuery && !sourceQuery ? 'My Assigned Students' : getTitle()}</h1>
+        <h1 className="text-3xl font-bold text-gray-800">{isCallCenter && filter === 'all' && !locationQuery && !sourceQuery ? 'My Assigned Students' : getTitle()} ({students.length})</h1>
         {showBulkActions && selectedStudents.length > 0 && (
           <div className="flex flex-wrap gap-2">
             <button 
@@ -615,8 +750,28 @@ function Students() {
         )}
       </div>
 
+      {renderSummaryBar()}
+
       {/* Interactive Filter Bar */}
       <div className="flex flex-wrap items-center gap-4 mb-6 p-4 bg-slate-50/80 backdrop-blur-sm rounded-2xl border border-slate-100 shadow-sm">
+        
+        {/* Search Bar */}
+        <div className="flex flex-col gap-1.5 w-full md:w-auto md:flex-1">
+          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Search Student</label>
+          <div className="relative">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+              <Search size={16} className="text-slate-400" />
+            </div>
+            <input
+              type="text"
+              placeholder="Search by name or phone..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="bg-white border border-slate-200 rounded-xl pl-10 pr-4 py-2.5 text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all w-full shadow-sm hover:border-indigo-300"
+            />
+          </div>
+        </div>
+
         <div className="flex flex-col gap-1.5">
           <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Registration Source</label>
           <select 
@@ -635,9 +790,50 @@ function Students() {
             <option value="Reference">References</option>
             <option value="Agent">Agent Sourced</option>
             <option value="Facebook">Facebook Leads</option>
+            <option value="Chatbot">Chatbot</option>
+            <option value="SMS Campaign">SMS Campaign</option>
           </select>
         </div>
         
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Date Range</label>
+          <select 
+            value={dateRangeQuery || ''} 
+            onChange={(e) => {
+              const params = new URLSearchParams(searchParams);
+              if (e.target.value) params.set('dateRange', e.target.value);
+              else params.delete('dateRange');
+              navigate(`/students?${params.toString()}`);
+            }}
+            className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all cursor-pointer min-w-[140px] shadow-sm hover:border-indigo-300"
+          >
+            <option value="">All Time</option>
+            <option value="today">Today</option>
+            <option value="week">This Week</option>
+            <option value="month">This Month</option>
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Call Status</label>
+          <select 
+            value={callStatusQuery || ''} 
+            onChange={(e) => {
+              const params = new URLSearchParams(searchParams);
+              if (e.target.value) params.set('callStatus', e.target.value);
+              else params.delete('callStatus');
+              navigate(`/students?${params.toString()}`);
+            }}
+            className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all cursor-pointer min-w-[140px] shadow-sm hover:border-indigo-300"
+          >
+            <option value="">All Calls</option>
+            <option value="uncalled">Uncalled</option>
+            <option value="received">Call Received</option>
+            <option value="not_received">Not Received</option>
+          </select>
+        </div>
+
+
         <div className="flex flex-col gap-1.5">
           <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Campus Location</label>
           <select 
@@ -764,7 +960,18 @@ function Students() {
       <div className="bg-white rounded-2xl shadow-sm border border-indigo-50 overflow-hidden mb-6">
         {/* Header */}
         <div className="hidden lg:grid lg:[grid-template-columns:repeat(14,minmax(0,1fr))] gap-2 px-6 py-3 bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase tracking-widest text-slate-500">
-          <div className="col-span-3">Student Info</div>
+          <div className="col-span-3 flex gap-3 items-center">
+            {showBulkActions && (
+              <input 
+                type="checkbox" 
+                className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 cursor-pointer"
+                checked={students.length > 0 && selectedStudents.length === students.length}
+                onChange={handleSelectAll}
+                title="Select All"
+              />
+            )}
+            <span>Student Info</span>
+          </div>
           <div className="col-span-2">Status & Activity</div>
           <div className="col-span-2">Scheduling</div>
           <div className="col-span-1 text-center">Comm</div>
@@ -775,9 +982,9 @@ function Students() {
 
         {/* Rows */}
         <div className="divide-y divide-slate-100 bg-white">
-          {students.length === 0 ? (
-            <div className="px-6 py-12 text-center text-slate-400 text-sm italic">No students match the current filter.</div>
-          ) : students.map((student, index) => {
+          {displayedStudents.length === 0 ? (
+            <div className="px-6 py-12 text-center text-slate-400 text-sm italic">No students match the current filter or search.</div>
+          ) : paginatedStudents.map((student, index) => {
             const isSelected = selectedStudents.includes(student.studentNumber);
             return (
               <div key={student.studentNumber} className={`grid grid-cols-1 lg:[grid-template-columns:repeat(14,minmax(0,1fr))] gap-2 px-6 py-3 transition-all items-center hover:bg-slate-50/50 ${isSelected ? 'bg-indigo-50/40' : ''}`}>
@@ -788,17 +995,58 @@ function Students() {
                     <div className="pt-0.5">
                       <input 
                         type="checkbox" 
-                        className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 cursor-pointer"
-                        checked={isSelected}
-                        onChange={() => handleSelectStudent(student.studentNumber)}
-                      />
+                        checked={selectedStudents.includes(student.studentNumber)}
+                        onChange={() => handleSelect(student.studentNumber)}
+                        className="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-slate-300 mt-1 cursor-pointer"  />
                     </div>
                   )}
                   <div>
-                    <p className="font-bold text-slate-800 text-sm leading-tight hover:text-indigo-600 transition-colors cursor-pointer" onClick={() => openViewModal(student)}>{student.fullName}</p>
+                    <div className="flex items-center flex-wrap gap-1">
+                      <p className="font-bold text-slate-800 text-sm leading-tight hover:text-indigo-600 transition-colors cursor-pointer" onClick={() => openViewModal(student)}>{student.fullName}</p>
+                      {student.numberOfCollegeVisits > 1 && (
+                        <span className="inline-block text-[9px] font-black uppercase tracking-wider bg-red-100 text-red-700 px-1.5 py-0.5 rounded-md border border-red-200 shadow-sm">
+                          {(() => {
+                            const num = student.numberOfCollegeVisits;
+                            const suffix = ['th', 'st', 'nd', 'rd'][(num % 100 > 10 && num % 100 < 14) ? 0 : (num % 10 < 4 ? num % 10 : 0)];
+                            return `${num}${suffix} Visit`;
+                          })()}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-[10px] text-slate-400 truncate max-w-full font-medium">{student.email}</p>
                     <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5"><Phone size={10} className="text-slate-400" /> {student.phoneNumber}</p>
                     {student.studyProgram?.name && <span className="inline-block mt-1 text-[9px] font-bold bg-indigo-50 text-indigo-600 border border-indigo-100/30 px-2 py-0.5 rounded">{student.studyProgram.name}</span>}
+                    
+                    <div className="flex flex-col gap-1 mt-2">
+                      {student.councelorName && (
+                        <div className="flex items-center gap-1 text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 rounded px-1.5 py-0.5 w-fit">
+                          <User size={10} className="text-emerald-500" />
+                          <span className="opacity-70 font-medium">Counselor:</span> {student.councelorName}
+                        </div>
+                      )}
+                      {student.assignedCallCenter && (
+                        <div className="flex items-center gap-1 text-[9px] font-bold text-blue-700 bg-blue-50 border border-blue-100 rounded px-1.5 py-0.5 w-fit">
+                          <Users size={10} className="text-blue-500" />
+                          <span className="opacity-70 font-medium">Caller:</span> {student.assignedCallCenter}
+                        </div>
+                      )}
+                      {(student.source || student.location) && (
+                        <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                          {student.source && (
+                            <div className="flex items-center gap-1 text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-100 rounded px-1.5 py-0.5 w-fit">
+                              <Activity size={10} className="text-amber-500" />
+                              <span className="opacity-70 font-medium">Source:</span> {student.source}
+                            </div>
+                          )}
+                          {student.location && (
+                            <div className="flex items-center gap-1 text-[9px] font-bold text-purple-700 bg-purple-50 border border-purple-100 rounded px-1.5 py-0.5 w-fit">
+                              <MapPin size={10} className="text-purple-500" />
+                              <span className="opacity-70 font-medium">Location:</span> {student.location}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -812,6 +1060,7 @@ function Students() {
                         student.zone?.name === 'Green' ? 'bg-green-50 border-green-200 text-green-700 focus:ring-green-300' :
                         student.zone?.name === 'Yellow' ? 'bg-yellow-50 border-yellow-200 text-yellow-700 focus:ring-yellow-300' :
                         student.zone?.name === 'Red' ? 'bg-red-50 border-red-200 text-red-700 focus:ring-red-300' :
+                        student.zone?.name === 'Admitted' ? 'bg-blue-50 border-blue-200 text-blue-700 focus:ring-blue-300' :
                         'bg-slate-50 border-slate-200 text-slate-600 focus:ring-slate-300'
                       }`}
                     >
@@ -823,6 +1072,7 @@ function Students() {
                       student.zone?.name === 'Green' ? 'bg-green-50 text-green-700 border border-green-200' :
                       student.zone?.name === 'Yellow' ? 'bg-yellow-50 text-yellow-700 border border-yellow-200' :
                       student.zone?.name === 'Red' ? 'bg-red-50 text-red-700 border border-red-200' :
+                      student.zone?.name === 'Admitted' ? 'bg-blue-50 text-blue-700 border border-blue-200' :
                       'bg-slate-50 text-slate-600 border border-slate-200'
                     }`}>
                       {student.zone?.name || 'No Zone'}
@@ -838,11 +1088,11 @@ function Students() {
                   <div className="flex flex-col">
                     <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wide">Follow-up</span>
                     {canEdit ? (
-                      <input type="date" className="text-[10px] border border-slate-200 rounded-lg px-1.5 py-1 focus:ring-1 focus:ring-indigo-400 focus:outline-none bg-slate-50 hover:bg-slate-100 focus:bg-white transition-all text-slate-800"
+                      <input type="date" className={`text-[10px] border rounded-lg px-1.5 py-1 focus:ring-1 focus:outline-none transition-all ${student.nextFollowUpDate && new Date(student.nextFollowUpDate).setHours(0,0,0,0) < new Date().setHours(0,0,0,0) && !student.isAdmitted ? 'bg-red-50 border-red-300 text-red-700 focus:ring-red-400 font-bold animate-pulse' : 'border-slate-200 bg-slate-50 hover:bg-slate-100 focus:bg-white focus:ring-indigo-400 text-slate-800'}`}
                         value={student.nextFollowUpDate ? getKathmanduDateString(student.nextFollowUpDate) : ''}
                         onChange={e => handleNextFollowUpDateChange(student.studentNumber, e.target.value)} />
                     ) : (
-                      <span className="text-[10px] text-slate-700 font-medium">{student.nextFollowUpDate ? new Date(student.nextFollowUpDate).toLocaleDateString() : '-'}</span>
+                      <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${student.nextFollowUpDate && new Date(student.nextFollowUpDate).setHours(0,0,0,0) < new Date().setHours(0,0,0,0) && !student.isAdmitted ? 'bg-red-50 text-red-600 border border-red-200 animate-pulse' : 'text-slate-700'}`}>{student.nextFollowUpDate ? new Date(student.nextFollowUpDate).toLocaleDateString() : '-'}</span>
                     )}
                   </div>
                   <div className="flex flex-col">
@@ -990,6 +1240,62 @@ function Students() {
             );
           })}
         </div>
+        
+        {/* Pagination Controls */}
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between px-4 py-3 bg-white border-t border-slate-200 sm:px-6 rounded-b-xl">
+            <div className="flex flex-1 justify-between sm:hidden">
+              <button
+                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                disabled={currentPage === 1}
+                className="relative inline-flex items-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Previous
+              </button>
+              <button
+                onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                disabled={currentPage === totalPages}
+                className="relative ml-3 inline-flex items-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Next
+              </button>
+            </div>
+            <div className="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm text-slate-700">
+                  Showing <span className="font-medium">{((currentPage - 1) * itemsPerPage) + 1}</span> to <span className="font-medium">{Math.min(currentPage * itemsPerPage, displayedStudents.length)}</span> of <span className="font-medium">{displayedStudents.length}</span> students
+                </p>
+              </div>
+              <div>
+                <nav className="isolate inline-flex -space-x-px rounded-md shadow-sm" aria-label="Pagination">
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                    disabled={currentPage === 1}
+                    className="relative inline-flex items-center rounded-l-md px-2 py-2 text-slate-400 ring-1 ring-inset ring-slate-300 hover:bg-slate-50 focus:z-20 focus:outline-offset-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <span className="sr-only">Previous</span>
+                    <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                      <path fillRule="evenodd" d="M12.79 5.23a.75.75 0 01-.02 1.06L8.832 10l3.938 3.71a.75.75 0 11-1.04 1.08l-4.5-4.25a.75.75 0 010-1.08l4.5-4.25a.75.75 0 011.06.02z" clipRule="evenodd" />
+                    </svg>
+                  </button>
+                  <span className="relative inline-flex items-center px-4 py-2 text-sm font-semibold text-slate-900 ring-1 ring-inset ring-slate-300 focus:outline-offset-0">
+                    Page {currentPage} of {totalPages}
+                  </span>
+                  <button
+                    onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                    disabled={currentPage === totalPages}
+                    className="relative inline-flex items-center rounded-r-md px-2 py-2 text-slate-400 ring-1 ring-inset ring-slate-300 hover:bg-slate-50 focus:z-20 focus:outline-offset-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <span className="sr-only">Next</span>
+                    <svg className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                      <path fillRule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clipRule="evenodd" />
+                    </svg>
+                  </button>
+                </nav>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
       
 {/* Assign Modal */}
@@ -1009,7 +1315,7 @@ function Students() {
             
             <div className="p-6 space-y-5">
               <p className="text-sm text-slate-600 font-medium">
-                You marked this lead as <strong className="text-emerald-600">Green (Hot)</strong>. 
+                You marked this lead as <strong className="text-green-600">Green (Hot)</strong>. 
                 Please assign it immediately to a Counselor so they can follow up.
               </p>
 
@@ -1044,9 +1350,9 @@ function Students() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-widest mb-2">Handoff Note (Optional)</label>
-                <textarea
+                <DebouncedTextarea
                   value={handoffNoteText}
-                  onChange={(e) => setHandoffNoteText(e.target.value)}
+                  onChange={setHandoffNoteText}
                   className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-4 py-3 text-sm text-slate-800 focus:outline-none focus:border-red-500 focus:ring-4 focus:ring-red-500/10 transition-all min-h-[100px]"
                   placeholder="What should the counselor know? (e.g. Parents ready to pay tomorrow...)"
                 />
@@ -1343,19 +1649,63 @@ function Students() {
                     <label className="flex items-center gap-2 text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">
                       <FileText className="w-3 h-3" /> Call Notes
                     </label>
-                    <textarea 
+                    <DebouncedTextarea 
                       value={newCallRemarks} 
-                      onChange={e => setNewCallRemarks(e.target.value)} 
+                      onChange={setNewCallRemarks} 
                       rows={3} 
                       className="w-full px-4 py-3 bg-white border border-slate-200 rounded-2xl focus:outline-none focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 transition-all font-medium text-slate-700 resize-none" 
                       placeholder="Describe the conversation and key outcomes..." 
                     />
                   </div>
 
+                  {/* Anti-Leakage Controls: Follow-Up & Zone */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-indigo-50/50 p-4 rounded-xl border border-indigo-100">
+                    <div className="space-y-2">
+                      <label className="flex items-center gap-2 text-xs font-bold text-indigo-700 uppercase tracking-widest ml-1">
+                        <Calendar className="w-3 h-3" /> Next Follow-Up (Required)
+                      </label>
+                      <input 
+                        type="datetime-local" 
+                        value={newCallNextFollowUp} 
+                        onChange={(e) => setNewCallNextFollowUp(e.target.value)}
+                        disabled={noFurtherFollowUp}
+                        className="w-full px-4 py-2 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 transition-all text-sm disabled:opacity-50 disabled:bg-slate-50"
+                      />
+                      <label className="flex items-center gap-2 mt-2 text-xs text-slate-600 font-medium cursor-pointer">
+                        <input 
+                          type="checkbox" 
+                          checked={noFurtherFollowUp} 
+                          onChange={(e) => {
+                            setNoFurtherFollowUp(e.target.checked);
+                            if(e.target.checked) setNewCallNextFollowUp('');
+                          }}
+                          className="rounded text-indigo-600 focus:ring-indigo-500"
+                        />
+                        No further follow-up required
+                      </label>
+                    </div>
+                    
+                    <div className="space-y-2">
+                      <label className="flex items-center gap-2 text-xs font-bold text-indigo-700 uppercase tracking-widest ml-1">
+                        Update Zone (Optional)
+                      </label>
+                      <select
+                        value={newCallZoneId}
+                        onChange={(e) => setNewCallZoneId(e.target.value)}
+                        className="w-full px-4 py-2 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 transition-all text-sm font-medium text-slate-700"
+                      >
+                        <option value="">-- Keep Current Zone --</option>
+                        {allZones.map(z => (
+                          <option key={z.id} value={z.id}>{z.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
                   <div className="flex justify-end pt-2">
                     <button 
                       onClick={handleAddCall} 
-                      disabled={!newCallStatus} 
+                      disabled={!newCallStatus || (!newCallNextFollowUp && !noFurtherFollowUp)} 
                       className="px-8 py-3 bg-amber-500 text-white font-bold rounded-2xl hover:bg-amber-600 shadow-lg shadow-amber-200 transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
                     >
                       Save Call Log <ChevronRight className="w-4 h-4" />
@@ -1490,7 +1840,7 @@ function Students() {
                 </div>
                 <div className="space-y-1.5">
                   <label className="flex items-center gap-2 text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">
-                    <Calendar className="w-3 h-3" /> Next Follow-up
+                    <Calendar className="w-3 h-3" /> Next Follow-up (Required)
                   </label>
                   <input
                     type="date"
@@ -1519,9 +1869,9 @@ function Students() {
                 <label className="flex items-center gap-2 text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">
                   <FileText className="w-3 h-3" /> Visit Notes / Remarks
                 </label>
-                <textarea
+                <DebouncedTextarea
                   value={visitRemarks}
-                  onChange={(e) => setVisitRemarks(e.target.value)}
+                  onChange={setVisitRemarks}
                   rows={3}
                   className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 transition-all font-medium text-slate-700 resize-none"
                   placeholder="Summarize the discussion and outcomes..."
@@ -1539,7 +1889,8 @@ function Students() {
               </button>
               <button
                 onClick={handleAddVisit}
-                className="flex-[2] px-6 py-4 bg-indigo-600 text-white font-bold rounded-2xl hover:bg-indigo-700 shadow-lg shadow-indigo-200 transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+                disabled={!nextFollowUpDate}
+                className="flex-[2] px-6 py-4 bg-indigo-600 text-white font-bold rounded-2xl hover:bg-indigo-700 shadow-lg shadow-indigo-200 transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
                 Save Record <ChevronRight className="w-4 h-4" />
               </button>

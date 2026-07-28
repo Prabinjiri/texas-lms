@@ -32,6 +32,10 @@ const MENU_ITEMS = [
   { key: 'menu_dialer_settings', label: 'Menu: Dialer Settings' },
   { key: 'menu_whatsapp_settings', label: 'Menu: WhatsApp Settings' },
   { key: 'menu_email_settings', label: 'Menu: Email Settings' },
+  { key: 'menu_broadcast', label: 'Menu: Voice Broadcast' },
+  { key: 'menu_omni_inbox', label: 'Menu: Omni Inbox' },
+  { key: 'menu_agent_training', label: 'Menu: AI Agent Training' },
+  { key: 'menu_chatbot_settings', label: 'Menu: Chatbot Channels' },
 ];
 
 const WIDGET_ITEMS = [
@@ -44,6 +48,7 @@ const WIDGET_ITEMS = [
   { key: 'widget_visit_velocity', label: 'Widget: Visit Velocity' },
   { key: 'widget_lead_sources', label: 'Widget: Lead Sources Distribution' },
   { key: 'widget_interaction_sentiment', label: 'Widget: AI Interaction Sentiment' },
+  { key: 'widget_chatbot_stats', label: 'Widget: Bot Analysis Stats' },
   { key: 'widget_academic_levels', label: 'Widget: Academic Level Distribution' },
   { key: 'widget_level_breakdown', label: 'Widget: Level Breakdown' },
   { key: 'widget_my_students', label: 'Widget: My Students Table' },

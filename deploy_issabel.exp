@@ -1,0 +1,37 @@
+#!/usr/bin/expect -f
+set timeout -1
+set password "Nepal@123"
+
+spawn ssh -o StrictHostKeyChecking=no root@103.175.195.40
+
+expect {
+    "password:" {
+        send "$password\r"
+        exp_continue
+    }
+    "#" {
+        send "cat << 'INNEREOF' > /usr/local/bin/lms-cdr-webhook.sh\n#!/bin/bash\ntail -n 0 -F /var/log/asterisk/cdr-csv/Master.csv | while read line; do\n  if echo \"\$line\" | grep -q ',\"ANSWERED\",\\|,\"NO ANSWER\",\\|,\"BUSY\",\\|,\"FAILED\",'; then\n    DST=\$(echo \"\$line\" | awk -F'\",\"' '{print \$3}' | tr -d '\"')\n    STATUS=\$(echo \"\$line\" | awk -F'\",\"' '{print \$15}' | tr -d '\"')\n    if [ ! -z \"\$DST\" ] && [ ! -z \"\$STATUS\" ]; then\n      if [ \"\$STATUS\" == \"ANSWERED\" ]; then\n        UI_STATUS=\"Answered\"\n      elif [ \"\$STATUS\" == \"NO ANSWER\" ]; then\n        UI_STATUS=\"No Answer\"\n      elif [ \"\$STATUS\" == \"BUSY\" ]; then\n        UI_STATUS=\"Busy\"\n      else\n        UI_STATUS=\"Failed\"\n      fi\n      curl -s -X POST https://tenleads.com/api/webhooks/issabel-cdr -H \"Content-Type: application/json\" -d \"{\\\"phoneNumber\\\":\\\"\$DST\\\", \\\"status\\\":\\\"\$UI_STATUS\\\"}\" > /dev/null\n    fi\n  fi\ndone\nINNEREOF\n"
+        
+        expect "#"
+        send "chmod +x /usr/local/bin/lms-cdr-webhook.sh\n"
+        
+        expect "#"
+        send "cat << 'INNEREOF' > /etc/systemd/system/lms-cdr-webhook.service\n\[Unit\]\nDescription=LMS CDR Webhook Listener\nAfter=network.target asterisk.service\n\n\[Service\]\nType=simple\nExecStart=/usr/local/bin/lms-cdr-webhook.sh\nRestart=always\nRestartSec=3\n\n\[Install\]\nWantedBy=multi-user.target\nINNEREOF\n"
+
+        expect "#"
+        send "systemctl daemon-reload\n"
+        
+        expect "#"
+        send "systemctl enable lms-cdr-webhook\n"
+        
+        expect "#"
+        send "systemctl restart lms-cdr-webhook\n"
+        
+        expect "#"
+        send "systemctl status lms-cdr-webhook\n"
+
+        expect "#"
+        send "exit\r"
+    }
+    eof
+}

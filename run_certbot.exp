@@ -1,0 +1,10 @@
+#!/usr/bin/expect -f
+set timeout 60
+spawn ssh -o StrictHostKeyChecking=no root@10.10.60.10 "certbot certonly --webroot -w /var/www/html -d pbx.tenleads.com --non-interactive --agree-tos -m admin@tenleads.com"
+expect {
+    "assword:" {
+        send "Nepal@123\r"
+        exp_continue
+    }
+    eof
+}

@@ -1,0 +1,10 @@
+#!/usr/bin/expect -f
+set timeout 300
+spawn ssh -o StrictHostKeyChecking=no root@10.10.60.10 "curl https://get.acme.sh | sh -s email=admin@tenleads.com && source ~/.bashrc && /root/.acme.sh/acme.sh --issue -d pbx.tenleads.com --webroot /var/www/html --server letsencrypt > /tmp/acme.log 2>&1; cat /tmp/acme.log"
+expect {
+    "assword:" {
+        send "Nepal@123\r"
+        exp_continue
+    }
+    eof
+}

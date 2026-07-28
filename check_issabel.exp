@@ -1,0 +1,15 @@
+#!/usr/bin/expect -f
+set timeout 10
+set password "Nepal@123"
+spawn ssh -o StrictHostKeyChecking=no root@103.175.195.40
+expect {
+    "password:" {
+        send "$password\r"
+        exp_continue
+    }
+    "#" {
+        send "systemctl status lms-cdr-webhook\n"
+        expect "#"
+        send "exit\r"
+    }
+}

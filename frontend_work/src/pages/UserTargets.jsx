@@ -33,7 +33,10 @@ const UserTargets = () => {
         axios.get('/api/user-targets', { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }),
         axios.get('/api/programs', { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
       ]);
-      setUsers(userRes.data.filter(u => u.role === 'Counselor' || u.role === 'Counsellor' || u.role === 'Admin'));
+      setUsers(userRes.data.filter(u => {
+        const role = (u.role || '').trim().toLowerCase();
+        return role === 'counselor' || role === 'counsellor' || role === 'admin';
+      }));
       setTargets(targetRes.data);
       setPrograms(progRes.data);
     } catch (err) {

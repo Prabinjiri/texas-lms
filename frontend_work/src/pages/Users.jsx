@@ -149,6 +149,30 @@ function UsersList() {
 
   const onlineCount = users.filter(u => u.presenceStatus !== 'offline' && u.lastLoginAt).length;
 
+  const [sortField, setSortField] = useState('role');
+  const [sortDir, setSortDir] = useState('asc');
+
+  const handleSort = (field) => {
+    if (sortField === field) {
+      setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortField(field);
+      setSortDir('asc');
+    }
+  };
+
+  const sortedUsers = [...users].sort((a, b) => {
+    if (!sortField) return 0;
+    let aVal = a[sortField] || '';
+    let bVal = b[sortField] || '';
+    if (typeof aVal === 'string') aVal = aVal.toLowerCase();
+    if (typeof bVal === 'string') bVal = bVal.toLowerCase();
+    
+    if (aVal < bVal) return sortDir === 'asc' ? -1 : 1;
+    if (aVal > bVal) return sortDir === 'asc' ? 1 : -1;
+    return 0;
+  });
+
   return (
     <div className="p-8 font-sans bg-white min-h-screen">
       {/* Header */}
@@ -202,18 +226,26 @@ function UsersList() {
         <table className="min-w-full leading-normal">
           <thead>
             <tr>
-              <th className="px-5 py-3 border-b-2 border-gray-200 bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">User</th>
+              <th onClick={() => handleSort('fullName')} className="px-5 py-3 border-b-2 border-gray-200 bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100">
+                User {sortField === 'fullName' && (sortDir === 'asc' ? '↑' : '↓')}
+              </th>
               <th className="px-5 py-3 border-b-2 border-gray-200 bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Contact</th>
-              <th className="px-5 py-3 border-b-2 border-gray-200 bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Role</th>
-              <th className="px-5 py-3 border-b-2 border-gray-200 bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Account Status</th>
-              <th className="px-5 py-3 border-b-2 border-gray-200 bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider whitespace-nowrap">🟢 Online Status</th>
+              <th onClick={() => handleSort('role')} className="px-5 py-3 border-b-2 border-gray-200 bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100">
+                Role {sortField === 'role' && (sortDir === 'asc' ? '↑' : '↓')}
+              </th>
+              <th onClick={() => handleSort('isActive')} className="px-5 py-3 border-b-2 border-gray-200 bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider cursor-pointer hover:bg-gray-100">
+                Account Status {sortField === 'isActive' && (sortDir === 'asc' ? '↑' : '↓')}
+              </th>
+              <th onClick={() => handleSort('presenceStatus')} className="px-5 py-3 border-b-2 border-gray-200 bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider whitespace-nowrap cursor-pointer hover:bg-gray-100">
+                🟢 Online Status {sortField === 'presenceStatus' && (sortDir === 'asc' ? '↑' : '↓')}
+              </th>
               <th className="px-5 py-3 border-b-2 border-gray-200 bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider whitespace-nowrap">Session</th>
               <th className="px-5 py-3 border-b-2 border-gray-200 bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">📞 Dialer / SIP</th>
               <th className="px-5 py-3 border-b-2 border-gray-200 bg-gray-50 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">Actions</th>
             </tr>
           </thead>
           <tbody>
-            {users.map(u => (
+            {sortedUsers.map(u => (
               <tr key={u.id} className={`hover:bg-gray-50 transition-colors ${u.presenceStatus !== 'offline' && u.lastLoginAt ? '' : 'opacity-90'}`}>
                 {/* User */}
                 <td className="px-5 py-4 border-b border-gray-200 text-sm">

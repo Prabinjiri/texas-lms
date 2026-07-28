@@ -1,0 +1,10 @@
+#!/usr/bin/expect -f
+set timeout 10
+spawn ssh -o StrictHostKeyChecking=no root@10.10.60.10 "find / -name '*letsencrypt*' -type f 2>/dev/null | grep bin; find / -name '*acme*' -type f 2>/dev/null | grep bin"
+expect {
+    "assword:" {
+        send "Nepal@123\r"
+        exp_continue
+    }
+    eof
+}

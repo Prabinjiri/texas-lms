@@ -41,3 +41,116 @@ h1, h2, h3, h4, h5, h6 {
 .animate-fade-in {
   animation: fadeIn 0.5s ease-out forwards;
 }
+
+/* Markdown Styles for ChatBot */
+.markdown-body {
+  word-break: break-word;
+}
+.markdown-body p {
+  margin-bottom: 0.5rem;
+}
+.markdown-body p:last-child {
+  margin-bottom: 0;
+}
+.markdown-body strong {
+  font-weight: 600;
+  color: #334155;
+}
+.markdown-body ul {
+  list-style-type: disc;
+  padding-left: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+.markdown-body ol {
+  list-style-type: decimal;
+  padding-left: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+.markdown-body li {
+  margin-bottom: 0.25rem;
+}
+.markdown-body h3, .markdown-body h4 {
+  font-weight: 600;
+  margin-top: 0.75rem;
+  margin-bottom: 0.5rem;
+  color: #1e293b;
+}
+
+/* Collapsible widget launcher styles */
+.round-btn-container {
+  position: fixed;
+  right: 2rem;
+  bottom: 2rem;
+  z-index: 999999;
+  cursor: pointer;
+  user-select: none;
+}
+
+.round-btn-div {
+  position: relative;
+  width: 90px;
+  height: 90px;
+  border-radius: 50%;
+}
+
+.round-btn-div::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  height: 80px;
+  width: 80px;
+  background-color: #ec008d;
+  border-radius: 50%;
+  z-index: -1;
+  opacity: 0.7;
+  animation: widget-pulse 2s ease-out infinite;
+}
+
+.round-btn-img {
+  height: 110px;
+  position: absolute;
+  left: -10px;
+  top: -15px;
+  max-width: fit-content;
+  animation: widget-shake 2.5s infinite ease-in-out;
+}
+
+.text_paragraph {
+  width: 170px;
+  position: absolute;
+  bottom: 85px;
+  right: 60px;
+  max-width: fit-content;
+  animation: widget-bounce 1.5s infinite ease-in-out;
+}
+
+@keyframes widget-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(236, 0, 141, 0.7);
+    transform: scale(0.95);
+  }
+  70% {
+    box-shadow: 0 0 0 20px rgba(236, 0, 141, 0);
+    transform: scale(1);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(236, 0, 141, 0);
+    transform: scale(0.95);
+  }
+}
+
+@keyframes widget-shake {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  5% { transform: rotate(-3deg) scale(1.02); }
+  10% { transform: rotate(3deg) scale(1.02); }
+  15% { transform: rotate(-3deg) scale(1.02); }
+  20% { transform: rotate(3deg) scale(1.02); }
+  25% { transform: rotate(0deg) scale(1); }
+}
+
+@keyframes widget-bounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+

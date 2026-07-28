@@ -20,7 +20,7 @@ function GenericCrud({ endpoint, title, columns, entity }) {
     setLoading(true);
     setError(null);
     try {
-       const res = await axios.get(`/api/${endpoint}`, getHeaders());
+       const res = await axios.get(`/api/${endpoint}?all=true`, getHeaders());
        if (Array.isArray(res.data)) {
          setItems(res.data);
        } else {
@@ -91,6 +91,16 @@ function GenericCrud({ endpoint, title, columns, entity }) {
     } catch(e) { 
       console.error(e); 
       alert("Failed to delete: " + (e.response?.data?.error || "This item might be in use and cannot be deleted."));
+    }
+  };
+
+  const handleToggleBoolean = async (item, colKey) => {
+    try {
+      await axios.put(`/api/${endpoint}/${item.id}`, { [colKey]: !item[colKey] }, getHeaders());
+      fetchData();
+    } catch(e) {
+      console.error(e);
+      alert("Failed to update status.");
     }
   };
 
@@ -189,6 +199,19 @@ function GenericCrud({ endpoint, title, columns, entity }) {
                           <option key={opt.id} value={opt.id}>{opt.name}</option>
                         ))}
                       </select>
+                    ) : col.type === 'boolean' ? (
+                      <div className="flex items-center gap-3 h-full pt-1">
+                        <label className="relative inline-flex items-center cursor-pointer">
+                          <input 
+                            type="checkbox" 
+                            className="sr-only peer"
+                            checked={formData[col.key] === true || (formData[col.key] === undefined && true)} 
+                            onChange={e => setFormData({...formData, [col.key]: e.target.checked})}
+                          />
+                          <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                        </label>
+                        <span className="text-sm font-bold text-slate-700">{formData[col.key] === false ? 'Inactive' : 'Active'}</span>
+                      </div>
                     ) : (
                       <input 
                         type={col.type || "text"} 
@@ -289,6 +312,17 @@ function GenericCrud({ endpoint, title, columns, entity }) {
                           new Date(item[col.key]).toLocaleDateString()
                         ) : col.type === 'select' ? (
                           item[col.relationKey]?.name || 'N/A'
+                        ) : col.type === 'boolean' ? (
+                          <button 
+                            onClick={() => handleToggleBoolean(item, col.key)}
+                            className={`px-3 py-1 text-xs font-bold rounded-full border transition-all ${
+                              item[col.key] 
+                                ? 'bg-emerald-50 text-emerald-600 border-emerald-200 hover:bg-emerald-100 hover:border-emerald-300' 
+                                : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
+                            }`}
+                          >
+                            {item[col.key] ? 'Active' : 'Inactive'}
+                          </button>
                         ) : item[col.key]}
                       </td>
                     ))}

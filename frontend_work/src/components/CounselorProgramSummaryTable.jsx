@@ -54,7 +54,7 @@ const CounselorProgramSummaryTable = ({ user }) => {
               <th scope="col" className="px-6 py-4 font-black text-center">Total Leads</th>
               <th scope="col" className="px-6 py-4 font-black text-center text-orange-600">Hot Leads</th>
               <th scope="col" className="px-6 py-4 font-black text-center text-violet-600">Visits</th>
-              <th scope="col" className="px-6 py-4 font-black text-center text-emerald-600">Admitted</th>
+              <th scope="col" className="px-6 py-4 font-black text-center text-blue-600">Admitted</th>
               <th scope="col" className="px-6 py-4 font-black text-center text-indigo-600">Conv. Rate</th>
             </tr>
           </thead>

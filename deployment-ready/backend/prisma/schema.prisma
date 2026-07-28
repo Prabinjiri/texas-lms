@@ -30,6 +30,7 @@ model User {
   roleRef          Role?          @relation(fields: [roleId], references: [id])
   targets          UserTarget[]
   assignedPrograms StudyProgram[] @relation("UserPrograms")
+  chatConversations ChatConversation[]
 }
 
 model UserTarget {
@@ -70,6 +71,8 @@ model StudyProgram {
   totalFee      Float?
   totalCredits  Int?
   levelId       Int?
+  sortOrder     Int             @default(0)
+  isActive      Boolean         @default(true)
   targets       ProgramTarget[]
   students      Student[]
   level         Level?          @relation(fields: [levelId], references: [id])
@@ -193,7 +196,7 @@ model CallCenterCall {
 model SystemSetting {
   id        Int      @id @default(autoincrement())
   key       String   @unique
-  value     String
+  value     String   @db.Text
   updatedAt DateTime @updatedAt
 }
 
@@ -207,4 +210,66 @@ model ActivityLog {
   details   String?  @db.Text
   ipAddress String?
   createdAt DateTime @default(now())
+}
+
+model VoiceBroadcastLog {
+  id            Int      @id @default(autoincrement())
+  phoneNumber   String
+  studentNumber Int?
+  recordingName String
+  broadcastDate DateTime @default(now())
+  status        String   @default("Initiated")
+  initiatedBy   String?
+  actionId      String?  @unique
+
+  @@index([phoneNumber])
+  @@index([broadcastDate])
+}
+
+model ChatContact {
+  id             Int                @id @default(autoincrement())
+  platformId     String             @unique // FB PSID, Insta ID, or Web Session ID
+  platform       String             // 'facebook', 'instagram', 'website'
+  platformPageId String?            // FB/Instagram Page ID
+  name           String?
+  avatar         String?
+  email          String?
+  phone          String?
+  studentId      Int?               // Link to LMS student if converted
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  conversations  ChatConversation[]
+}
+
+model ChatConversation {
+  id             Int           @id @default(autoincrement())
+  contactId      Int
+  contact        ChatContact   @relation(fields: [contactId], references: [id])
+  status         String        @default("Open") // 'Open', 'Closed', 'Pending'
+  assignedUserId Int?
+  user           User?         @relation(fields: [assignedUserId], references: [id])
+  messages       ChatMessage[]
+  botActive      Boolean       @default(true) // If true, OpenAI Assistant replies
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+model AiDocument {
+  id             Int      @id @default(autoincrement())
+  filename       String
+  openaiFileId   String   @unique
+  status         String   @default("uploaded") // uploaded, indexed, failed
+  createdAt      DateTime @default(now())
+}
+
+model ChatMessage {
+  id             Int              @id @default(autoincrement())
+  conversationId Int
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id])
+  senderType     String           // 'contact', 'agent', 'bot'
+  senderId       Int?             // User ID if sent by agent
+  content        String           @db.Text
+  attachments    String?          // JSON string for URLs
+  isRead         Boolean          @default(false)
+  createdAt      DateTime         @default(now())
 }

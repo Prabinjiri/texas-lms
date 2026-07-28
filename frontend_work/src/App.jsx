@@ -37,6 +37,14 @@ import PWAInstallBanner from './components/PWAInstallBanner';
 import ProgramCatalog from './pages/ProgramCatalog';
 import PublicFacebookRegistration from './pages/PublicFacebookRegistration';
 import ConversionAnalytics from './pages/ConversionAnalytics';
+import VoiceBroadcast from './pages/VoiceBroadcast';
+import OmniInbox from './pages/OmniInbox';
+import AgentTraining from './pages/AgentTraining';
+import PublicBot from './pages/PublicBot';
+import ChatbotSettings from './pages/ChatbotSettings';
+import PublicShortForm from './pages/PublicShortForm';
+
+import ReEngage from './pages/ReEngage';
 
 // Layout wrapper for authenticated pages
 const MainLayout = () => {
@@ -156,6 +164,7 @@ function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Login />} />
+        <Route path="/s" element={<PublicShortForm />} />
         <Route path="/register" element={<PublicRegistration />} />
         <Route path="/apply/website" element={<PublicWebsiteRegistration />} />
         <Route path="/visit/website" element={<PublicWebsiteRegistration />} />
@@ -163,6 +172,7 @@ function App() {
         <Route path="/visit/:loc" element={<PublicLocationVisitForm />} />
         <Route path="/book/:username" element={<PublicBooking />} />
         <Route path="/visit/fb" element={<PublicFacebookRegistration />} />
+        <Route path="/bot" element={<PublicBot />} />
         
         {/* Protected Routes inside Layout */}
         <Route element={<MainLayout />}>
@@ -175,7 +185,7 @@ function App() {
           <Route path="/users/edit/:id" element={<EditUser />} />
           <Route path="/roles" element={<Roles />} />
           <Route path="/program-catalog" element={<ProgramCatalog />} />
-          <Route path="/programs" element={<GenericCrud endpoint="programs" title="Programs" entity="Program" columns={[{key: 'name', label: 'Program Name'}, {key: 'levelId', label: 'Academic Level', type: 'select', optionsKey: 'levels', relationKey: 'level'}, {key: 'durationYears', label: 'Duration (Years)', type: 'number'}, {key: 'totalCredits', label: 'Total Credit Hour', type: 'number'}, {key: 'totalFee', label: 'Total Fee', type: 'number'}, {key: 'brochureUrl', label: 'Brochure PDF', type: 'file'}]} />} />
+          <Route path="/programs" element={<GenericCrud endpoint="programs" title="Programs" entity="Program" columns={[{key: 'name', label: 'Program Name'}, {key: 'levelId', label: 'Academic Level', type: 'select', optionsKey: 'levels', relationKey: 'level'}, {key: 'durationYears', label: 'Duration (Years)', type: 'number'}, {key: 'totalCredits', label: 'Total Credit Hour', type: 'number'}, {key: 'totalFee', label: 'Total Fee', type: 'number'}, {key: 'brochureUrl', label: 'Brochure PDF', type: 'file'}, {key: 'sortOrder', label: 'Display Order', type: 'number'}, {key: 'isActive', label: 'Status', type: 'boolean'}]} />} />
           <Route path="/levels" element={<GenericCrud endpoint="levels" title="Academic Levels" entity="Level" columns={[{key: 'name', label: 'Level Name'}]} />} />
           <Route path="/zones" element={<GenericCrud endpoint="zones" title="Zones" entity="Zone" columns={[{key: 'name', label: 'Zone Name'}]} />} />
           <Route path="/intakes" element={<GenericCrud endpoint="intakes" title="Intakes" entity="Intake" columns={[{key: 'name', label: 'Name'}, {key: 'startDate', type:'date', label: 'Start'}, {key: 'endDate', type:'date', label: 'End'}]} />} />
@@ -185,6 +195,12 @@ function App() {
           <Route path="/change-password" element={<PasswordChange />} />
           <Route path="/whatsapp-settings" element={<WhatsAppSettings />} />
           <Route path="/email-settings" element={<EmailSettings />} />
+          <Route path="/omni-inbox" element={<OmniInbox />} />
+          <Route path="/agent-training" element={<AgentTraining />} />
+          <Route path="/chatbot-settings" element={<ChatbotSettings />} />
+
+          <Route path="/re-engage" element={<ReEngage />} />
+          <Route path="/broadcast" element={<VoiceBroadcast />} />
           <Route path="/pipeline" element={<Pipeline />} />
           <Route path="/leaderboard" element={<Leaderboard />} />
           <Route path="/user-guide" element={<UserGuide />} />
